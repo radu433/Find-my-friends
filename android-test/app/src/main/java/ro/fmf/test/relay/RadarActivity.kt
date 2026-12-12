@@ -74,7 +74,25 @@ class RadarActivity : Activity() {
         try { tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80) } catch (_: Exception) {}
         buildUi()
         if (!hasPerms()) requestPermissions(Relay.requiredPermissions(), 1)
+    }
+
+    // Radarul merge doar cat ecranul e vizibil: la Home / ecran stins se opresc scanarea,
+    // semnalul si bipul (altfel bazait in buzunar si baterie consumata fara ecran).
+    // Daca rula, porneste din nou cand revii pe ecran.
+    private var resumeOnStart = false
+
+    override fun onStart() {
+        super.onStart()
+        ui.removeCallbacks(refresh)
         ui.post(refresh)
+        if (resumeOnStart) { resumeOnStart = false; start() }
+    }
+
+    override fun onStop() {
+        resumeOnStart = running
+        stop()
+        ui.removeCallbacks(refresh)
+        super.onStop()
     }
 
     override fun onDestroy() {
