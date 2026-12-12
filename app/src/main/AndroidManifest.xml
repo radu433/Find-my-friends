@@ -8,12 +8,24 @@
     <!-- Android 12+ (API 31+). BLUETOOTH_SCAN FARA neverForLocation: scanarea cere si locatia precisa. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:targetApi="s" />
+    <!-- Semnalul telefonului pentru relee (R7); acelasi dialog „Dispozitive din apropiere” ca SCAN/CONNECT -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" tools:targetApi="s" />
     <!-- Android 7-11 (API 24-30) -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <!-- Locatia pentru blob (si pentru scanarea BLE). Pe Android 12+ FINE se cere impreuna cu COARSE. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Etapa B (foreground service), aceleasi ca in ecranul de permisiuni A2 (alex/hackaton) -->
+    <!-- Notificarea permanenta a serviciului (dialog pe Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Tipurile serviciului pe Android 14+: location + connectedDevice -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Dialogul „permite rularea in fundal” (scutire de la optimizarea bateriei) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:label="@string/app_name"
