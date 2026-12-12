@@ -383,7 +383,9 @@ class MainActivity : Activity() {
     private fun onResult(r: ScanResult) {
         val rec = r.scanRecord ?: return
         val md = rec.getManufacturerSpecificData(MANUF_ID) ?: return
-        if (md.size < 4) return
+        // gateway = exact id(2) | putere(1) | incarcare(1) dupa FF FF (CLAUDE.md); semnalul telefoanelor
+        // (0xFB | gid | mid, 13 B, releele R7) are acelasi ID de companie si nu trebuie luat drept gateway
+        if (md.size != 4) return
         val g = gws.getOrPut(r.device.address) { Gw(r.device, r.device.address) }
         g.dev = r.device
         g.id = md[0].u or (md[1].u shl 8)
