@@ -8,4 +8,12 @@
     <string name="relay_label">prin releu, ±10 m</string>
     <string name="location_unavailable">Poziție indisponibilă</string>
     <string name="no_friends">Niciun prieten în grup</string>
+    <string name="friends_list">Listă</string>
+    <string name="friends_map">Hartă</string>
+    <string name="schematic_map">Hartă schematică</string>
+    <string name="map_north">Nord</string>
+    <string name="map_north_short">N</string>
+    <string name="map_no_locations">Nicio poziție disponibilă pe hartă.</string>
+    <string name="map_unavailable_friends">Fără poziție: %1$s</string>
+    <string name="map_relay_marker">%1$s, poziție prin releu</string>
 </resources>

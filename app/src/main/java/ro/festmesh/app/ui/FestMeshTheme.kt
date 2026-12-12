@@ -34,6 +34,7 @@ internal object FestMeshDesign {
     val space24 = 24.dp
     val space32 = 32.dp
     val avatarSize = 44.dp
+    val touchTarget = 48.dp
     val borderWidth = 1.dp
     val cardShape = RoundedCornerShape(16.dp)
     val pillShape = CircleShape

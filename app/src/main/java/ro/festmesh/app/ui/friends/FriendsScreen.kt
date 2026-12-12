@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,10 +19,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -30,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +53,8 @@ fun FriendsScreen(
     demoMode: Boolean = false,
     onFriendSelected: ((String) -> Unit)? = null,
 ) {
+    var showMap by rememberSaveable { mutableStateOf(false) }
+    var mapSelection by rememberSaveable { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     Surface(modifier = modifier.fillMaxSize(), color = colors.background) {
         LazyColumn(
@@ -60,7 +70,21 @@ fun FriendsScreen(
             item {
                 FriendsHeader(demoMode)
             }
-            if (friends.isEmpty()) {
+            item {
+                FriendsViewSelector(showMap = showMap, onSelect = { showMap = it })
+            }
+            if (showMap) {
+                item {
+                    FriendsMap(
+                        friends = friends,
+                        selectedId = mapSelection,
+                        onSelect = { id ->
+                            mapSelection = id
+                            onFriendSelected?.invoke(id)
+                        },
+                    )
+                }
+            } else if (friends.isEmpty()) {
                 item {
                     Text(
                         text = stringResource(R.string.no_friends),
@@ -68,10 +92,51 @@ fun FriendsScreen(
                         color = colors.onSurfaceVariant,
                     )
                 }
+            } else {
+                items(friends, key = { it.id }) { friend ->
+                    FriendRow(friend, onFriendSelected)
+                }
             }
-            items(friends, key = { it.id }) { friend ->
-                FriendRow(friend, onFriendSelected)
-            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsViewSelector(showMap: Boolean, onSelect: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceVariant,
+        border = BorderStroke(FestMeshDesign.borderWidth, colors.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.selectableGroup().padding(FestMeshDesign.space4),
+            horizontalArrangement = Arrangement.spacedBy(FestMeshDesign.space4),
+        ) {
+            ViewTab(stringResource(R.string.friends_list), !showMap, Modifier.weight(1f)) { onSelect(false) }
+            ViewTab(stringResource(R.string.friends_map), showMap, Modifier.weight(1f)) { onSelect(true) }
+        }
+    }
+}
+
+@Composable
+private fun ViewTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = if (selected) colors.primary else colors.surfaceVariant,
+        contentColor = if (selected) colors.onPrimary else colors.onSurface,
+    ) {
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minHeight = FestMeshDesign.touchTarget)
+                .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                .padding(FestMeshDesign.space12),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = label, style = MaterialTheme.typography.titleSmall)
         }
     }
 }
@@ -171,7 +236,7 @@ private fun StatusPill(label: String, accent: Color? = null) {
 }
 
 @Composable
-private fun FriendRow(friend: FriendUiState, onFriendSelected: ((String) -> Unit)?) {
+internal fun FriendRow(friend: FriendUiState, onFriendSelected: ((String) -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val location = friend.location
