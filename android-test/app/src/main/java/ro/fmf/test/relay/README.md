@@ -73,3 +73,15 @@ Note:
 gradlew test        (sau în Android Studio: click dreapta pe folderul test/ → Run Tests)
 ```
 `SightCodecTest` (encoder 0x03, răspuns 0x83, semnal) și `ObservationStoreTest` (2 min, deduplicare, alegere max 3).
+
+## Radar (A6)
+
+Același semnal `0xFB`, fără gateway. `RadarTracker.kt` (Kotlin pur, testat în `RadarTrackerTest`):
+nivel = mediana RSSI pe 2 s; tendință = mediana ultimelor 3 s față de cele 3 s dinainte
+(diferență ≥ 3 dB → „te apropii” / „te depărtezi”); fără pachet 5 s → „semnal pierdut”;
+bip între 2 s (−100 dBm) și 0,15 s (−45 dBm). `RadarActivity.kt` = ecranul **„Radar”** (a treia iconiță).
+
+Test: 2 telefoane, START pe amândouă (pe unul în „Radar”, pe celălalt în „Radar” sau „Relee debug”).
+Pe telefonul care caută, apeși pe celălalt în listă, apoi te apropii / te depărtezi: numărul crește / scade,
+bipul se îndesește, apare „TE APROPII” / „TE DEPĂRTEZI”. Rotit încet 360°: semnalul e cel mai slab
+când corpul tău e între telefoane.
