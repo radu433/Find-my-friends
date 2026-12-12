@@ -49,7 +49,13 @@ private val MapInset = 48.dp
 private val MarkerLabelWidth = 96.dp
 
 @Composable
-internal fun FriendsMap(friends: List<FriendUiState>, selectedId: String?, onSelect: (String) -> Unit) {
+internal fun FriendsMap(
+    friends: List<FriendUiState>,
+    selectedId: String?,
+    onSelect: (String) -> Unit,
+    focusedFriendId: String?,
+    onFocusRequested: ((String) -> Unit)?,
+) {
     val colors = MaterialTheme.colorScheme
     val locations = remember(friends) { projectLocations(friends) }
     val selected = locations.firstOrNull { it.friend.id == selectedId } ?: locations.firstOrNull()
@@ -65,7 +71,11 @@ internal fun FriendsMap(friends: List<FriendUiState>, selectedId: String?, onSel
             )
         } else {
             MapPanel(locations, selected.friend.id, onSelect)
-            FriendRow(selected.friend)
+            FriendRow(
+                friend = selected.friend,
+                focusActive = selected.friend.id == focusedFriendId,
+                onFocusRequested = onFocusRequested,
+            )
         }
         if (unavailable.isNotEmpty()) {
             Text(

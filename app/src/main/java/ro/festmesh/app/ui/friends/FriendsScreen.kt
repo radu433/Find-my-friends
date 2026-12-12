@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -52,6 +55,8 @@ fun FriendsScreen(
     modifier: Modifier = Modifier,
     demoMode: Boolean = false,
     onFriendSelected: ((String) -> Unit)? = null,
+    focusedFriendId: String? = null,
+    onFocusRequested: ((String) -> Unit)? = null,
 ) {
     var showMap by rememberSaveable { mutableStateOf(false) }
     var mapSelection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,6 +83,8 @@ fun FriendsScreen(
                     FriendsMap(
                         friends = friends,
                         selectedId = mapSelection,
+                        focusedFriendId = focusedFriendId,
+                        onFocusRequested = onFocusRequested,
                         onSelect = { id ->
                             mapSelection = id
                             onFriendSelected?.invoke(id)
@@ -94,7 +101,12 @@ fun FriendsScreen(
                 }
             } else {
                 items(friends, key = { it.id }) { friend ->
-                    FriendRow(friend, onFriendSelected)
+                    FriendRow(
+                        friend = friend,
+                        onFriendSelected = onFriendSelected,
+                        focusActive = friend.id == focusedFriendId,
+                        onFocusRequested = onFocusRequested,
+                    )
                 }
             }
         }
@@ -216,9 +228,10 @@ private fun FriendsHeader(demoMode: Boolean) {
 }
 
 @Composable
-private fun StatusPill(label: String, accent: Color? = null) {
+private fun StatusPill(label: String, accent: Color? = null, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(
+        modifier = modifier,
         shape = FestMeshDesign.pillShape,
         color = if (accent == null) colors.surfaceVariant else tint(accent, colors.surface),
         border = BorderStroke(
@@ -236,7 +249,12 @@ private fun StatusPill(label: String, accent: Color? = null) {
 }
 
 @Composable
-internal fun FriendRow(friend: FriendUiState, onFriendSelected: ((String) -> Unit)? = null) {
+internal fun FriendRow(
+    friend: FriendUiState,
+    onFriendSelected: ((String) -> Unit)? = null,
+    focusActive: Boolean = false,
+    onFocusRequested: ((String) -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val location = friend.location
@@ -298,14 +316,51 @@ internal fun FriendRow(friend: FriendUiState, onFriendSelected: ((String) -> Uni
                     StatusPill(label = stringResource(R.string.relay_label), accent = colors.secondary)
                 }
             }
-            if (location != null) {
-                Text(
-                    text = stringResource(R.string.distance_meters, location.distanceMeters),
-                    color = if (location.source == LocationSource.Direct) colors.primary else colors.onSurface,
-                    style = type.headlineSmall,
-                )
+            if (location != null || focusActive || onFocusRequested != null) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(FestMeshDesign.space4),
+                ) {
+                    if (location != null) {
+                        Text(
+                            text = stringResource(R.string.distance_meters, location.distanceMeters),
+                            color = if (location.source == LocationSource.Direct) colors.primary else colors.onSurface,
+                            style = type.headlineSmall,
+                        )
+                    }
+                    if (focusActive) {
+                        val description = stringResource(R.string.focus_active_description, friend.name)
+                        Box(
+                            modifier = Modifier.heightIn(min = FestMeshDesign.touchTarget),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            StatusPill(
+                                label = stringResource(R.string.focus_active),
+                                accent = colors.primary,
+                                modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+                            )
+                        }
+                    } else if (onFocusRequested != null) {
+                        FocusButton(friend.name) { onFocusRequested(friend.id) }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun FocusButton(friendName: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val description = stringResource(R.string.focus_action_description, friendName)
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = description },
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(FestMeshDesign.borderWidth, colors.primary.copy(alpha = FestMeshDesign.accentBorder)),
+        contentPadding = PaddingValues(horizontal = FestMeshDesign.space12, vertical = FestMeshDesign.space8),
+    ) {
+        Text(text = stringResource(R.string.focus_action), style = MaterialTheme.typography.labelMedium)
     }
 }
 

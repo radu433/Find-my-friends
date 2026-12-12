@@ -7,8 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import ro.festmesh.app.ui.FestMeshTheme
-import ro.festmesh.app.ui.friends.FakeFriends
-import ro.festmesh.app.ui.friends.FriendsScreen
+import ro.festmesh.app.ui.friends.DemoFriendsScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -16,7 +15,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             FestMeshTheme {
-                FriendsScreen(friends = FakeFriends.members, demoMode = true)
+                DemoFriendsScreen()
             }
         }
     }

@@ -16,4 +16,8 @@
     <string name="map_no_locations">Nicio poziție disponibilă pe hartă.</string>
     <string name="map_unavailable_friends">Fără poziție: %1$s</string>
     <string name="map_relay_marker">%1$s, poziție prin releu</string>
+    <string name="focus_action">FOCUS</string>
+    <string name="focus_action_description">Pornește FOCUS pentru %1$s</string>
+    <string name="focus_active">FOCUS activ</string>
+    <string name="focus_active_description">FOCUS activ pentru %1$s</string>
 </resources>
