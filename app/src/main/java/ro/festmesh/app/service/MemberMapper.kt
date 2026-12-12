@@ -69,6 +69,33 @@ object MemberMapper {
 }
 
 /**
+ * Pozitia mea poate fi veche (GPS pierdut in interior, ecran stins): in blob merge ora pozitiei, iar precizia
+ * creste cu distanta pe care o poate parcurge un om la pas (1,4 m/s) de atunci.
+ */
+object StalePosition {
+    /** Pana la 30 s pozitia e considerata proaspata: precizia GPS ramane cum e. */
+    const val FRESH_MS = 30_000L
+    /** Peste 5 min precizia devine necunoscuta (0xFFFF). */
+    const val MAX_AGE_MS = 5 * 60_000L
+    /** 1,4 m/s, in decimetri pe secunda: calculul e in numere intregi (1,4 nu e exact in virgula mobila). */
+    const val WALK_DM_PER_S = 14L
+
+    /**
+     * Precizia de pus in blob pentru o pozitie veche de [ageMs]:
+     * ≤ 30 s → precizia GPS; 30 s – 5 min → precizie + ceil(1,4 × vechime_s), plafonata la 0xFFFE;
+     * > 5 min sau precizie GPS necunoscuta → null (0xFFFF pe fir).
+     */
+    fun blobAccuracy(gpsAccuracyM: Int?, ageMs: Long): Int? {
+        val age = ageMs.coerceAtLeast(0)
+        if (gpsAccuracyM == null || age > MAX_AGE_MS) return null
+        if (age <= FRESH_MS) return gpsAccuracyM
+        // ceil(1,4 m/s × vechime_s) = ceil(14 dm/s × vechime_ms / 10 000)
+        val grown = gpsAccuracyM.toLong() + (WALK_DM_PER_S * age + 9_999) / 10_000
+        return grown.coerceAtMost(LocationBlob.ACC_MAX.toLong()).toInt()
+    }
+}
+
+/**
  * Precizia din Location (raza la ~68% incredere) -> metri, ca in aplicatia de test:
  * rotunjita in sus, plafonata la 0xFFFE; null daca locatia nu are precizie.
  */

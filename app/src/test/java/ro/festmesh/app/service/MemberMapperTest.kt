@@ -103,6 +103,36 @@ class MemberMapperTest {
         assertEquals(6, MemberMapper.toMember(fix(10), null, -3, null, haversine).ageSec)
     }
 
+    // ---- pozitie veche ----
+
+    @Test
+    fun pozitieVeche_panaLa30s_precizieNeschimbata() {
+        assertEquals(10, StalePosition.blobAccuracy(10, 0))
+        assertEquals(10, StalePosition.blobAccuracy(10, 30_000))
+        assertEquals(10, StalePosition.blobAccuracy(10, -5_000))          // ceas ciudat: tratat ca 0
+    }
+
+    @Test
+    fun pozitieVeche_intre30sSi5min_creste1_4mPeSecunda() {
+        assertEquals(10 + 44, StalePosition.blobAccuracy(10, 31_000))     // ceil(1,4 × 31) = ceil(43,4) = 44
+        assertEquals(10 + 84, StalePosition.blobAccuracy(10, 60_000))     // 1,4 × 60 = 84
+        assertEquals(10 + 98, StalePosition.blobAccuracy(10, 70_000))     // 1,4 × 70 = 98 (in double: 98,000…01)
+        assertEquals(10 + 43, StalePosition.blobAccuracy(10, 30_001))     // ceil(42,0014) = 43
+        assertEquals(5 + 420, StalePosition.blobAccuracy(5, 300_000))     // exact 5 min: inca se calculeaza
+        assertEquals(0xFFFE, StalePosition.blobAccuracy(0xFFF0, 60_000))  // plafonat
+        assertNull(StalePosition.blobAccuracy(null, 60_000))              // precizia GPS necunoscuta ramane necunoscuta
+    }
+
+    @Test
+    fun pozitieVeche_peste5min_necunoscuta() {
+        assertNull(StalePosition.blobAccuracy(10, 300_001))
+        assertNull(StalePosition.blobAccuracy(3, 3_600_000))
+        // pe fir: 0xFFFF
+        val wire = LocationBlob(1, 44.0, 26.0, 1L, StalePosition.blobAccuracy(10, 400_000)).encode()
+        assertEquals(0xFF, wire[16].toInt() and 0xFF)
+        assertEquals(0xFF, wire[17].toInt() and 0xFF)
+    }
+
     @Test
     fun precizia_caInAplicatiaDeTest() {
         assertEquals(5, accuracyMeters(true, 4.2f))

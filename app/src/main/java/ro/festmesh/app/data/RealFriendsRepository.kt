@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,6 +38,7 @@ import ro.festmesh.app.service.FriendFix
 import ro.festmesh.app.service.GatewaySelector
 import ro.festmesh.app.service.GatewayState
 import ro.festmesh.app.service.MemberMapper
+import ro.festmesh.app.service.StalePosition
 import ro.festmesh.app.service.accuracyMeters
 
 /**
@@ -272,10 +274,13 @@ class RealFriendsRepository(
         requestIsFocus = false
         val l = myLoc
         // Fara locatie trimitem blob gol (0x01 accepta 0–48 B): primim prietenii fara sa publicam o pozitie falsa.
-        val blob = if (l == null) ByteArray(0) else c.seal(
-            LocationBlob(mid, l.latitude, l.longitude, now / 1000, accuracyMeters(l.hasAccuracy(), l.accuracy)).encode(),
-            key.gid, mid,
-        )
+        val blob = if (l == null) ByteArray(0) else {
+            // timestamp = ora pozitiei, nu ora trimiterii; vechimea din ceasul monoton (nu din ceasul telefonului)
+            val ageMs = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+            val acc = StalePosition.blobAccuracy(accuracyMeters(l.hasAccuracy(), l.accuracy), ageMs)
+            if (ageMs > StalePosition.FRESH_MS) log("pozitie veche de ${ageMs / 1000} s: precizie ${acc ?: "necunoscuta"}")
+            c.seal(LocationBlob(mid, l.latitude, l.longitude, l.time / 1000, acc).encode(), key.gid, mid)
+        }
         request = Requests.encodeLoc(key.gid, mid, blob)
         return true
     }
