@@ -32,6 +32,7 @@ Repo: `radu433/Find-my-friends` (GitHub).
 | `app/.../protocol/` | **R2** – cadrele `0x01`/`0x02`/`0x81`/`0x82`, `MembersAssembler`, `LocationBlob` (16/18 B), `GatewayAdvert` (exact 4 B după `FF FF`). Kotlin pur, unit teste. |
 | `app/.../crypto/` | **R3** – `GroupKey`, format QR, `gid`, HKDF, `BlobCipher` (AES-GCM, 46 B), `Identity` (`mid`). Kotlin pur, unit teste (84 de teste R2 + R3). |
 | `app/.../service/`, `ble/`, `data/RealFriendsRepository` | **R4 – etapa A gata** pe branch-ul `r4-service` (din `frontend`): ciclul real cu criptare, scor + histerezis reparat, status 133, poziție veche, GroupStore (`DataSource.groupStore`), comutator demo; 129 de teste. Netestat încă pe plăci. Etapa B: foreground service. Fără grup salvat se folosește grupul de test (cheia `00..1F`). |
+| Test pe plăci R4 etapa A (12.12, 17:15) | 3 plăci, S23 + Huawei, aplicația finală: 84 de cicluri OK pe S23, 9/9 pe Huawei, 0 nedecriptate, FOCUS în ambele sensuri (4–7 s), fără ping-pong, casa mutată la scoaterea plăcii, reconectare în 3 s după repornirea plăcilor (prietenul înapoi în ~70 s), Bluetooth oprit/pornit recuperat; schimb 1,1–2,3 s. |
 | `alex/hackaton` | Proiect separat al lui Alex (`app/`, pachet `ro.festmesh`), testat pe Huawei 37/37. Referință; **nu se face merge** în `main`/`frontend` (se ciocnește cu `app/` al Mirunei). |
 | `android-test/`, pachet `ro.fmf.test` | Aplicația de test (prototip, referința care a mers 39/39 cicluri). Trimite blob **necriptat** de 18 B, iar `gid` = SHA-256(textul cheii) → nu se înțelege cu aplicația finală. |
 | `docs/masuratori_raza.md` | Măsurătorile de rază ale Irinei (12.12). |
@@ -223,7 +224,9 @@ Când telefonul se mișcă, câștigătorul alternează și telefonul rămânea 
 Excepții, când telefonul schimbă imediat, fără histerezis:
 - conectarea la gateway-ul curent a eșuat (încearcă direct următorul din clasament);
   la **status 133** se face întâi o reîncercare pe același gateway după ~300 ms (nu intră în cele 3 încercări);
-- gateway-ul curent nu mai apare deloc la scanare.
+- gateway-ul curent nu mai apare la **2 scanări la rând** (decis 12.12, după testul pe plăci: Huawei prinde
+  puține anunțuri și o placă „dispărea” fals la o singură scanare). Dacă placa a dispărut de fapt, conectarea
+  eșuează la prima încercare și se aplică excepția de mai sus, deci costul e mic.
 
 Pragul de 5 dB e un punct de pornire: se ajustează după testele în mulțime. Mai mare = mai puține schimbări,
 dar telefonul rămâne mai mult pe un gateway suboptim; mai mic = reacție mai rapidă, dar risc de ping-pong.
