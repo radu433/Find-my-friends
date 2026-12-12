@@ -20,6 +20,8 @@ Respectă deciziile de mai jos; dacă propui altceva, spune explicit ce schimbi 
 > După-amiază: adăugate „Codul și repo-ul”, criptarea implementată (R3, format QR), măsurătorile de rază
 > ale Irinei, semnalul telefonului `0xFB` ca format ales pentru acum și releele implementate experimental
 > în aplicația de test.
+> Seara: **poziția în interior din gateway-uri, etapa 1** (gateway-ul cel mai apropiat după RSSI) scrisă în
+> aplicația finală, pe branch-ul `rares/indoor-pos`. Vezi „Localizare în interior după gateway-uri”.
 
 ## Codul și repo-ul (NOU, 12.12.2026)
 
@@ -36,6 +38,7 @@ Repo: `radu433/Find-my-friends` (GitHub).
 | `alex/hackaton` | Proiect separat al lui Alex (`app/`, pachet `ro.festmesh`), testat pe Huawei 37/37. Referință; **nu se face merge** în `main`/`frontend` (se ciocnește cu `app/` al Mirunei). |
 | `android-test/`, pachet `ro.fmf.test` | Aplicația de test (prototip, referința care a mers 39/39 cicluri). Trimite blob **necriptat** de 18 B, iar `gid` = SHA-256(textul cheii) → nu se înțelege cu aplicația finală. |
 | `docs/masuratori_raza.md` | Măsurătorile de rază ale Irinei (12.12). |
+| `rares/indoor-pos` (din `main`) | Poziția în interior, etapa 1: `protocol/GatewayPosition` (service data `0xFFF0`), `service/IndoorLocator`, alegerea GPS / gateway în `runtime/MeshEngine`; 16 teste noi. Partea Kotlin pur testată (57 de teste trecute); `GatewayScanner` + `MeshEngine` necompilate încă (lipsea SDK 37 la Rareș). |
 
 Branch-uri: `main` (R2, R3, R5, android-test, docs), `frontend` (aplicația Mirunei, aduce `main` cu `git pull origin main`),
 `alex+radu`, `irina/r7-relee` (relee + radar în aplicația de test), `r4-service`.
@@ -167,6 +170,13 @@ Toate valorile little endian. Implementat în aplicația finală în `app/.../pr
   - `0x82 EROARE`: `0x82 | cod(1)`: 1 casa inaccesibilă, 2 casa n-a răspuns în 3 s, 3 cadru invalid, 4 gateway ocupat.
 - Advertising: UUID NUS + manufacturer data `FF FF | id(2) | putere_dBm(int8) | încărcare(uint8)`
   (încărcare = cereri/minut, plafonată la 255); scan response: numele `FestGW-XXXX`.
+  Interval de advertising fix: 100 ms (mai multe citiri RSSI pentru mediană).
+- **Poziția gateway-ului**, în scan response, ca **service data** UUID16 `0xFFF0` (valoare de test), 10 B:
+  `lat(int32, grade×10⁷) | lon(int32, grade×10⁷) | h(uint8, decimetri) | versiune_hartă(uint8)`. Lipsește dacă
+  poziția nu e setată. Nu e manufacturer data, pentru că Android păstrează o singură intrare per ID de companie
+  (`FF FF` e deja în advertising). Telefonul o citește la scanare (scanarea `LOW_LATENCY` e activă), fără conectare.
+  Se setează o dată, la montare: `P <lat> <lon> [h_m]` (prin BLE: `P <pin> ...`, PIN din `ADMIN_PIN`), salvată în
+  NVS; `M <n>` = versiunea hărții. Citită în aplicația finală de `protocol/GatewayPosition` (branch `rares/indoor-pos`).
 - `gid` = primii 8 B din SHA-256 al cheii de grup din QR (opaci pentru gateway). `mid` = 4 B aleatori,
   generați o dată la instalare (niciodată 0). Detalii: „Securitate”.
 - Blob (opac pentru gateway), format curent, **18 B (DECIS 12.12)**:
@@ -267,6 +277,7 @@ Implementat în aplicația finală în `app/.../crypto/` (R3, 12.12). Aplicația
 - NUS cu conexiuni scurte (închise după 10 s), protocolul binar de mai sus, timeout cerere 3 s, max 8 cereri în curs;
 - advertising cu manufacturer data (id, putere, încărcare);
 - mod text pentru teste (`L`, `F`, `S`, `X <id>` pentru simularea nodurilor din afara razei);
+- (12.12) poziția gateway-ului în NVS + scan response (`P`, `M`, service data `0xFFF0`), advertising la 100 ms;
 - callback-urile BLE / ESP-NOW doar pun în cozi FreeRTOS; procesarea e în `loop()`.
 
 Ce NU e implementat încă: releele (`0x03 SIGHT` / `0x83`), fixul de MTU.
@@ -377,10 +388,47 @@ Concluzii:
   un gateway acoperă ~400–750 m² → **~20–30 m** între gateway-uri în fața scenei; **~40–60 m** în zone rare
   (limitat de rază); legăturile ESP-NOW dintre gateway-uri (~100 m) nu sunt limita.
 
-## Localizare în interior după gateway-uri – PROPUNERE (NOU)
+## Localizare în interior după gateway-uri – DECIS, etapa 1 implementată (12.12)
 
 GPS-ul în interior are 20–70 m eroare (măsurat: ±56–71 m pe Huawei). Gateway-urile sunt fixe, cu poziții
 cunoscute → telefonul își poate estima poziția din RSSI-ul pe care îl măsoară oricum la scanare.
+
+**Cine calculează și pe unde circulă (DECIS 12.12):** telefonul își calculează **singur** poziția, din pozițiile
+gateway-urilor auzite (service data `0xFFF0`, fără conectare) și din RSSI. O trimite în **același blob de 18 B**
+(lat, lon, timestamp, precizie), criptat, prin `0x01` la casa grupului. Prietenii o primesc ca pe o poziție GPS.
+Motive: firmware-ul și protocolul nu se schimbă; gateway-urile nu află poziția nimănui (blob opac, criptat
+cap-coadă); prietenul nu trebuie să cunoască gateway-urile din jurul meu.
+
+**Etapa 1 – implementată (branch `rares/indoor-pos`), pentru demo:**
+- Poziția = poziția gateway-ului cu RSSI-ul **median** cel mai puternic din fereastra de scanare de 2 s
+  (minimum 3 anunțuri). Precizia (raza cercului) = distanța pe podea estimată din RSSI, minimum 2 m.
+- Distanța pe podea: `r = √(d² − (h_placă − 1,2 m)²)`, 0 când telefonul e practic sub placă.
+- Alegerea sursei, la fiecare ciclu: GPS dacă e proaspăt (≤ 30 s) și are precizie < 10 m; altfel poziția din
+  gateway-uri, dacă e mai nouă de 2 min (cercul crește cu 1,4 m/s după 30 s, ca la GPS); altfel GPS-ul vechi.
+  Harta proprie arată exact ce s-a trimis.
+- Un pachet fără scan response nu șterge poziția deja știută a gateway-ului.
+- Log (`adb logcat -s FestMesh`): `cel mai apropiat gateway: FestGW-XXXX, ~X m` și `pozitie din gateway ...: precizie ±X m`.
+- Eroarea de poziție = distanța reală până la cea mai apropiată placă: lângă o placă ~0–2 m; în sala de demo
+  (plăci la (5,2), (15,2), (15,8), (5,8) m) cel mult ~6 m, la mijloc. **La demo: prietenii lângă plăci diferite,
+  telefoanele în mână** (în buzunar corpul scade semnalul cu 10–20 dB, iar distanța estimată iese de câteva ori mai mare).
+
+**Etapa 2 – doar dacă e timp:** trilaterare (cele mai mici pătrate ponderate, Gauss–Newton, ponderi 1/r²) cu
+≥ 3 plăci; 2 plăci → punctul de pe segment; 1 placă → ca în etapa 1. Se schimbă doar `IndoorLocator.locate()`.
+Câștigul e în zonele dintre plăci (~2–4 m față de ~3–6 m); e mai sensibilă la calibrare decât etapa 1.
+
+**Coordonatele plăcilor în sală (releveu):** un singur punct GPS A afară, lângă ușă (media a 3 citiri la ±5 m
+sau mai bine), apoi totul cu ruleta față de colțul O de lângă ușă:
+- θ = direcția de la O spre ușă, în grade față de nord, în sensul acelor de ceas, luată de pe satelit (nu cu busola);
+- se notează în ce parte e sala, privind de la O spre ușă (s = +1 dreapta, −1 stânga);
+- a = A → prag (perpendicular pe perete), b = prag → colțul O; pentru fiecare placă: ID, x (de-a lungul
+  peretelui cu ușa), y (perpendicular), h;
+- conversia (Δx = x − b, Δy = y + a): `dN = Δx·cos θ − s·Δy·sin θ`, `dE = Δx·sin θ + s·Δy·cos θ`,
+  `lat = lat_A + dN/111320`, `lon = lon_A + dE/(111320·cos lat_A)` → comanda `P <lat> <lon> <h>` pe fiecare placă.
+
+**Calibrare în sală:** RSSI median la 1 m și la 10 m de o placă → `P_1m = RSSI_1m`, `n = (RSSI_1m − RSSI_10m)/10`;
+valorile se schimbă în `IndoorLocator.Params`.
+
+Detaliile de mai jos sunt modelul general (și pentru etapa 2):
 
 - Distanță: `d = 10^((P_1m − RSSI_median) / (10·n))`, cu `P_1m` și `n` calibrate (telefonul la 1 m și la 10 m de o placă).
   Valori de pornire măsurate afară: `P_1m ≈ −52 dBm`, `n ≈ 1,8`; în sală trebuie recalibrate.
@@ -562,6 +610,9 @@ Android care merge; emiterea semnalului cere oricum cod nativ pe Android, iar li
 11. (OPȚIONAL) Aplicația iOS – vezi „Platforma iOS”.
 12. (NOU) Ecranul de grup (A3, Alex) trece de la invitația demo `festmesh-demo:v1` la `festmesh:g1` (`GroupKey.toQr/parseQr`).
 13. (NOU) Harta: reală (Google Maps / OSM, cere coordonatele sălii) sau schematică (merge cu orice ancoră) – Radu + Miruna.
+14. (NOU) Poziția în interior, etapa 1 (`rares/indoor-pos`): compilat și instalat de cineva cu SDK 37, comenzile `P`
+    pe plăci din releveu, calibrare `P_1m`/`n` în sală, test cu 2 telefoane + punctele de control de pe podea;
+    apoi PR spre `main`. Etapa 2 (trilaterare) doar dacă rămâne timp.
 
 ## Pentru pitch
 
