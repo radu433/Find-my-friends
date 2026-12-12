@@ -157,6 +157,32 @@ class GatewaySelectorTest {
     }
 
     @Test
+    fun faraNus_scosDinAlegere2Min_apoiRevine() {
+        // cazul 46E8 pe S23: cu 24 dB mai aproape, dar fara NUS -> penalizarea de 10 dB nu ajungea
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -60)
+        s.onSuccess("A")
+        s.exclude("X", 10_000)
+        val sel = s.scan(40_000, "A" to -60, "X" to -36)!!
+        assertEquals("A", sel.target.address)
+        assertFalse(sel.ranked.any { it.address == "X" })
+        assertTrue(s.isExcluded("X", 10_000 + 119_999))
+        // dupa 2 min revine in alegere (de ex. dupa ce telefonul a uitat asocierea veche)
+        assertEquals("X", s.scan(10_000 + 120_001, "A" to -60, "X" to -36)!!.target.address)
+    }
+
+    @Test
+    fun gatewayCurentScosDinAlegere_schimbImediat() {
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -60, "B" to -70)
+        s.onSuccess("A")
+        s.exclude("A", 20_000)
+        val sel = s.scan(40_000, "A" to -60, "B" to -70)!!
+        assertEquals("B", sel.target.address)
+        assertTrue(sel.log.contains("scos din alegere"))
+    }
+
+    @Test
     fun conectareEsuata_penalizare10dB_injumatatitaLaFinalDeCiclu() {
         val s = GatewaySelector()
         s.scan(10_000, "A" to -60, "B" to -62)

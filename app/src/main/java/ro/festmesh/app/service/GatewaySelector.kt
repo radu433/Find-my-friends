@@ -54,6 +54,8 @@ class GatewaySelector {
         const val MIN_RATE = 0.5
         /** rata = 0,6·veche + 0,4·noua (cu putine anunturi pe fereastra, rata bruta sare cu ±5 dB). */
         const val RATE_OLD_WEIGHT = 0.6
+        /** Gateway fara serviciul NUS (nici dupa golirea cache-ului GATT): scos din alegere atat. */
+        const val EXCLUDE_NO_NUS_MS = 120_000L
 
         fun median(v: List<Int>): Int {
             val s = v.sorted()
@@ -78,7 +80,17 @@ class GatewaySelector {
      */
     private var streak = 0
 
+    /** adresa -> pana cand e scos din alegere (ex. conectat, dar fara NUS). */
+    private val excludedUntil = HashMap<String, Long>()
+
     val gateways: List<GatewayState> get() = gws.values.toList()
+
+    /** Scoate gateway-ul din alegere pentru [forMs] (penalizarea de 10 dB nu ajunge cand e cu 20+ dB mai aproape). */
+    fun exclude(address: String, nowMs: Long, forMs: Long = EXCLUDE_NO_NUS_MS) {
+        excludedUntil[address] = nowMs + forMs
+    }
+
+    fun isExcluded(address: String, nowMs: Long): Boolean = (excludedUntil[address] ?: 0L) > nowMs
     val current: GatewayState? get() = currentAddress?.let { gws[it] }
 
     fun onAdvert(address: String, id: Int, txPowerDbm: Int, load: Int, rssi: Int, nowMs: Long, name: String? = null) {
@@ -101,7 +113,8 @@ class GatewaySelector {
             }
             g.score = if (g.window.isEmpty()) Double.NaN else score(g.txPowerDbm, median(g.window), g.rate, g.load, g.fails)
         }
-        val sorted = gws.values.filter { it.window.isNotEmpty() }.sortedByDescending { it.score }
+        val sorted = gws.values.filter { it.window.isNotEmpty() && !isExcluded(it.address, nowMs) }
+            .sortedByDescending { it.score }
         if (sorted.isEmpty()) return null
 
         val best = sorted[0]
@@ -110,6 +123,9 @@ class GatewaySelector {
         val target = when {
             cur == null -> {
                 streak = 0; why = "prima alegere: ${best.label()} (scor %.1f)".format(best.score); best
+            }
+            isExcluded(cur.address, nowMs) -> {
+                streak = 0; why = "${cur.label()} e scos din alegere -> trec imediat pe ${best.label()}"; best
             }
             cur.window.isEmpty() -> {
                 // gateway-ul curent nu mai apare: schimb imediat, fara histerezis

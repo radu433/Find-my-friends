@@ -329,6 +329,10 @@ class RealFriendsRepository(
                     ui.postDelayed(nextTryRunnable, CycleRules.RETRY_SAME_GATEWAY_MS)
                     return
                 }
+                if (r.noNus) {
+                    selector.exclude(g.address, now)
+                    log("${g.label()} scos din alegere ${GatewaySelector.EXCLUDE_NO_NUS_MS / 60_000} min (fara NUS)")
+                }
                 selector.onAttemptFailed(g.address)
                 nextTry()
             }

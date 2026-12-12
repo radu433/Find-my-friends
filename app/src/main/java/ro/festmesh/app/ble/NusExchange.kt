@@ -32,7 +32,13 @@ sealed class ExchangeResult {
      * Conectare esuata, timeout, conexiune inchisa inainte de raspuns. Gateway-ul e de vina.
      * [gattStatus] = statusul din onConnectionStateChange, daca asa s-a terminat (133 = GATT_ERROR).
      */
-    class Failed(val reason: String, val whileConnecting: Boolean, val gattStatus: Int? = null) : ExchangeResult()
+    class Failed(
+        val reason: String,
+        val whileConnecting: Boolean,
+        val gattStatus: Int? = null,
+        /** Conectat, dar fara serviciul NUS nici dupa golirea cache-ului GATT: nu e (acum) un gateway FestMesh. */
+        val noNus: Boolean = false,
+    ) : ExchangeResult()
 }
 
 /**
@@ -57,6 +63,18 @@ class NusExchange(
         const val MTU = 247
         /** close() la ~600 ms dupa disconnect(), ca in aplicatia de test (unele telefoane se blocheaza altfel). */
         private const val CLOSE_DELAY_MS = 600L
+        /** Pauza intre golirea cache-ului GATT si noua cautare de servicii. */
+        private const val CACHE_REFRESH_DELAY_MS = 300L
+
+        /**
+         * BluetoothGatt.refresh() e ascunsa (nu e in SDK), dar e folosita de bibliotecile BLE consacrate (Nordic)
+         * exact pentru cache-ul de servicii ramas de la alt firmware. false daca sistemul n-o permite.
+         */
+        private fun refreshGattCache(g: BluetoothGatt): Boolean = try {
+            g.javaClass.getMethod("refresh").invoke(g) as? Boolean ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -64,6 +82,8 @@ class NusExchange(
     private var rx: BluetoothGattCharacteristic? = null
     private var waitingResponse = false
     private var finished = false
+    /** Am golit deja o data cache-ul GATT in acest schimb. */
+    private var cacheRefreshed = false
     private var startedAt = 0L
     private val assembler = MembersAssembler()
 
@@ -140,7 +160,22 @@ class NusExchange(
                 val svc = g.getService(NUS)
                 val tx = svc?.getCharacteristic(TX)
                 rx = svc?.getCharacteristic(RX)
-                if (tx == null || rx == null) { finish(ExchangeResult.Failed("serviciul NUS lipseste", true)); return@post }
+                if (tx == null || rx == null) {
+                    val found = g.services.joinToString { it.uuid.toString().substring(0, 8) }.ifEmpty { "niciunul" }
+                    if (!cacheRefreshed) {
+                        // Telefonul poate tine minte serviciile vechi ale unei placi (ex. S23 asociat pe 9.12 cu
+                        // firmware-ul vechi „FMF-GW2” al lui 46E8): golim o data cache-ul si cautam din nou.
+                        cacheRefreshed = true
+                        val ok = refreshGattCache(g)
+                        log("NUS lipseste (servicii: $found): golesc cache-ul GATT (${if (ok) "ok" else "nu se poate"}) si caut din nou")
+                        if (ok) {
+                            ui.postDelayed({ if (active(g)) g.discoverServices() }, CACHE_REFRESH_DELAY_MS)
+                            return@post
+                        }
+                    }
+                    finish(ExchangeResult.Failed("serviciul NUS lipseste (servicii: $found)", true, noNus = true))
+                    return@post
+                }
                 g.setCharacteristicNotification(tx, true)
                 val d = tx.getDescriptor(CCCD)
                 if (d == null) { finish(ExchangeResult.Failed("TX fara CCCD", true)); return@post }
