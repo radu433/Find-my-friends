@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FestMesh</string>
+    <string name="friends_title">Prieteni</string>
+    <string name="demo_data">Date de test</string>
+    <string name="distance_meters">%1$d m</string>
+    <string name="updated_seconds_ago">Acum %1$d s</string>
+    <string name="relay_label">prin releu, ±10 m</string>
+    <string name="location_unavailable">Poziție indisponibilă</string>
+    <string name="no_friends">Niciun prieten în grup</string>
+</resources>
