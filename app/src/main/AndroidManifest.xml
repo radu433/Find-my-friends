@@ -38,5 +38,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- R4 etapa B: ciclul BLE -> gateway cu ecranul stins; pornit doar din aplicatia deschisa -->
+        <service
+            android:name=".runtime.FestMeshService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|location"
+            tools:targetApi="q" />
     </application>
 </manifest>

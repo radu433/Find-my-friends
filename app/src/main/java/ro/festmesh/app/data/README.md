@@ -89,6 +89,15 @@ Cu datele reale, `mid`-urile sunt aleatorii (nu mai sunt cele 4 din tabelul de m
 `status.lastError` spune ce lipsește („lipsesc permisiunile: …”, „Bluetooth-ul e oprit”, „niciun gateway în rază”).
 Grupul: `GroupStore` (`Stores.kt`); până la ecranul de grup real (A3) se folosește grupul de test.
 
+**Etapa B – serviciul din prim-plan:** `start()` (apelat singur când se deschide ecranul de prieteni) pornește
+`runtime/FestMeshService`: ciclul merge și cu ecranul stins sau aplicația închisă, cu o notificare permanentă
+(„FestMesh – conectat la FestGW-…”, numărul de prieteni) și un buton **STOP**. `stop()` sau STOP din notificare
+opresc tot (scanare, conexiune, locație, notificare); `status.running` devine `false`.
+- Serviciul pornește doar dacă permisiunile de Bluetooth și locație sunt acordate; altfel ciclul merge cât e
+  deschisă aplicația și se reîncearcă la 5 s (după ce ecranul A2 le cere).
+- `POST_NOTIFICATIONS` (Android 13+) e opțională: fără ea serviciul merge, dar notificarea nu se vede.
+- Pe Huawei: „Lansare aplicații” → manual pentru FestMesh și scutirea de la optimizarea bateriei (ecranul A2).
+
 ## Cum aduci contractul în branch-ul tău
 
 ```
