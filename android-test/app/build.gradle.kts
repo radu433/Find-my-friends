@@ -14,3 +14,8 @@ android {
         versionName = "test"
     }
 }
+
+dependencies {
+    // teste unitare pentru relay/ (rulare: gradlew test)
+    testImplementation("junit:junit:4.13.2")
+}
