@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -42,20 +43,27 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import ro.festmesh.app.R
 import ro.festmesh.app.crypto.GroupKey
+import ro.festmesh.app.data.DataSource
+import ro.festmesh.app.data.PrefsGroupStore
 import ro.festmesh.app.ui.FestMeshDesign
 
 private const val MaxGroupNameLength = 60
 
 @Composable
 internal fun GroupScreen(onOpenFriends: () -> Unit, onOpenPermissions: () -> Unit) {
-    var invitation by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    // grupul salvat (nu grupul de test): MeshEngine il citeste la fiecare ciclu
+    val groupStore = remember { DataSource.groupStore(context) }
+    var invitation by rememberSaveable { mutableStateOf(PrefsGroupStore(context).load()?.toQr()) }
     var groupNameInput by rememberSaveable { mutableStateOf("") }
     var showInvitation by rememberSaveable { mutableStateOf(false) }
     var invalidInvitation by rememberSaveable { mutableStateOf(false) }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val scanned = result.contents ?: return@rememberLauncherForActivityResult
-        if (GroupKey.parseQr(scanned) != null) {
-            invitation = scanned.trim()
+        val key = GroupKey.parseQr(scanned)
+        if (key != null) {
+            groupStore.save(key)
+            invitation = key.toQr()
             showInvitation = true
             onOpenFriends()
         } else {
@@ -121,7 +129,9 @@ internal fun GroupScreen(onOpenFriends: () -> Unit, onOpenPermissions: () -> Uni
                     onClick = {
                         invalidInvitation = false
                         val name = groupNameInput.trim().takeIf { it.isNotEmpty() }
-                        invitation = GroupKey.generate(name).toQr()
+                        val key = GroupKey.generate(name)
+                        groupStore.save(key)
+                        invitation = key.toQr()
                         showInvitation = true
                     },
                 ) { Text(stringResource(R.string.group_create)) }
