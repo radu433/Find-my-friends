@@ -28,8 +28,19 @@ class FriendsViewModel(
     fun focus(mid: Int) = repository.focus(mid)
 
     companion object {
-        /** Factory cu date false. Cand e gata R4, se schimba doar linia din initializer. */
+        /**
+         * Implicit RealFriendsRepository (BLE + gateway-uri); FakeFriendsRepository cand comutatorul „date demo”
+         * e pornit sau dispozitivul nu are BLE. Vezi [DataSource].
+         */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
+                FriendsViewModel { scope -> DataSource.createRepository(app, scope) }
+            }
+        }
+
+        /** Mereu date false (preview-uri, teste de UI), indiferent de comutator. */
+        val DemoFactory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 FriendsViewModel { scope -> FakeFriendsRepository(scope) }
             }
