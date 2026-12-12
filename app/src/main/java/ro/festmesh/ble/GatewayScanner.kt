@@ -34,10 +34,16 @@ class GatewayScanner(context: Context, private val ui: Handler, private val log:
         private set
 
     /**
-     * Porniri de scanare in ultimele 30 s, numarate la ultima pornire. Android ignora in tacere
-     * a 6-a pornire in 30 s, asa ca ciclul nu mai opreste scanarea cand se apropie de limita.
+     * Porniri de scanare in ultimele 30 s. Android ignora in tacere a 6-a pornire in 30 s, asa ca
+     * ciclul nu mai opreste scanarea cand se apropie de limita. Se numara la citire: numarate doar
+     * la pornire, o scanare lasata o data pornita ramanea pornita pentru totdeauna.
      */
-    val recentStarts: Int get() = starts.size
+    val recentStarts: Int
+        get() {
+            val now = System.currentTimeMillis()
+            while (starts.isNotEmpty() && now - starts.first() > 30_000) starts.removeFirst()
+            return starts.size
+        }
 
     private val callback = object : ScanCallback() {
         override fun onScanResult(type: Int, r: ScanResult) {

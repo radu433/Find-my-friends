@@ -63,6 +63,11 @@ class MeshTestActivity : Activity(), MeshClient.Listener {
         ui.post(tick)
     }
 
+    override fun onStart() {
+        super.onStart()
+        client.onForeground()
+    }
+
     override fun onDestroy() {
         ui.removeCallbacks(tick)
         client.shutdown()

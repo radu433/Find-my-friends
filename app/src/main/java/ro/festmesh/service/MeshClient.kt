@@ -42,7 +42,8 @@ class MeshClient(context: Context) {
         const val FAST_MS = 4000L            // ciclul in mod focus
         const val FOCUS_MS = 120_000L
         const val MAX_TRIES = 3
-        const val NO_GATEWAY_RETRY_MS = 5000L
+        // 2 s scanare + 8 s pauza = 3 porniri in 30 s: fiecare reincercare porneste o scanare noua
+        const val NO_GATEWAY_RETRY_MS = 8000L
         const val LOG_LINES = 500
 
         /** Tag-ul din logcat: `adb logcat -s FestMesh` arata acelasi log ca ecranul de test. */
@@ -224,6 +225,20 @@ class MeshClient(context: Context) {
         changed()
     }
 
+    /**
+     * Aplicatia a revenit in fata (ecran aprins). O scanare pornita in fundal nu primeste nimic,
+     * deci o repornesc; daca asteptam dupa „niciun gateway”, caut acum, fara START.
+     */
+    fun onForeground() {
+        if (!running || link.isOpen || phase == "scanez") return
+        if (scanner.scanning && scanner.recentStarts < 4) scanner.stop()
+        if (phase == "niciun gateway") {
+            log("aplicatia a revenit in fata: caut acum")
+            ui.removeCallbacks(cycleRunnable)
+            startCycle()
+        }
+    }
+
     /** La inchiderea ecranului (sau a serviciului, in R4). */
     fun shutdown() {
         stop(save = false)
@@ -260,7 +275,10 @@ class MeshClient(context: Context) {
         if (!focusActive() && scanner.recentStarts < 4) scanner.stop()
         val sorted = selector.rank(scanner.gateways.values, now)
         if (sorted.isEmpty()) {
-            log("niciun gateway la scanare, reincerc in 5 s")
+            // O scanare pornita cat aplicatia e in fundal nu primeste nimic, nici dupa ce revine
+            // ecranul (Android 10+, locatie „doar cat folosesc aplicatia”): nu o las pornita.
+            if (scanner.recentStarts < 4) scanner.stop()
+            log("niciun gateway la scanare, reincerc in ${NO_GATEWAY_RETRY_MS / 1000} s")
             phase = "niciun gateway"
             scheduleNext(NO_GATEWAY_RETRY_MS)
             return
