@@ -34,7 +34,6 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.*
@@ -246,7 +245,8 @@ class MainActivity : Activity() {
 
     private fun updateGid() {
         val key = groupEt.text.toString().trim()
-        gid = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).copyOf(8)
+        // acelasi calcul ca releele si ca GroupKey.gid (text QR -> hash pe cei 32 B decodati)
+        gid = ro.fmf.test.relay.RelayProtocol.gidFromGroupKey(key)
         idTv.text = "eu (mid): ${midHex(mid)}   gid: ${hex(gid)}"
     }
 
@@ -383,7 +383,9 @@ class MainActivity : Activity() {
     private fun onResult(r: ScanResult) {
         val rec = r.scanRecord ?: return
         val md = rec.getManufacturerSpecificData(MANUF_ID) ?: return
-        if (md.size < 4) return
+        // gateway = exact id(2) | putere(1) | incarcare(1) dupa FF FF (CLAUDE.md); semnalul telefoanelor
+        // (0xFB | gid | mid, 13 B, releele R7) are acelasi ID de companie si nu trebuie luat drept gateway
+        if (md.size != 4) return
         val g = gws.getOrPut(r.device.address) { Gw(r.device, r.device.address) }
         g.dev = r.device
         g.id = md[0].u or (md[1].u shl 8)
