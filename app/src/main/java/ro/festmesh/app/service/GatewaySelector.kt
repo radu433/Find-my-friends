@@ -56,6 +56,11 @@ class GatewaySelector {
         const val RATE_OLD_WEIGHT = 0.6
         /** Gateway fara serviciul NUS (nici dupa golirea cache-ului GATT): scos din alegere atat. */
         const val EXCLUDE_NO_NUS_MS = 120_000L
+        /**
+         * Gateway-ul curent e „disparut” abia dupa atatea scanari la rand fara el (decis 12.12): Huawei prinde
+         * 1–4 anunturi per placa in 2 s si o placa „disparea” fals la o singura scanare.
+         */
+        const val MISSING_SCANS = 2
 
         fun median(v: List<Int>): Int {
             val s = v.sorted()
@@ -79,6 +84,9 @@ class GatewaySelector {
      * cu doua gateway-uri care isi luau randul pe primul loc, seria se reseta mereu si telefonul ramanea pe −58 dBm).
      */
     private var streak = 0
+
+    /** Cate scanari la rand gateway-ul curent n-a fost auzit deloc. */
+    private var currentMissing = 0
 
     /** adresa -> pana cand e scos din alegere (ex. conectat, dar fara NUS). */
     private val excludedUntil = HashMap<String, Long>()
@@ -113,12 +121,13 @@ class GatewaySelector {
             }
             g.score = if (g.window.isEmpty()) Double.NaN else score(g.txPowerDbm, median(g.window), g.rate, g.load, g.fails)
         }
+        val cur = current
+        if (cur != null) currentMissing = if (cur.window.isEmpty()) currentMissing + 1 else 0
         val sorted = gws.values.filter { it.window.isNotEmpty() && !isExcluded(it.address, nowMs) }
             .sortedByDescending { it.score }
         if (sorted.isEmpty()) return null
 
         val best = sorted[0]
-        val cur = current
         val why: String
         val target = when {
             cur == null -> {
@@ -127,9 +136,17 @@ class GatewaySelector {
             isExcluded(cur.address, nowMs) -> {
                 streak = 0; why = "${cur.label()} e scos din alegere -> trec imediat pe ${best.label()}"; best
             }
+            cur.window.isEmpty() && currentMissing >= MISSING_SCANS -> {
+                // gateway-ul curent nu mai apare de 2 scanari la rand: schimb imediat, fara histerezis
+                streak = 0
+                why = "${cur.label()} nu mai apare ($currentMissing scanari la rand) -> trec imediat pe ${best.label()}"
+                best
+            }
             cur.window.isEmpty() -> {
-                // gateway-ul curent nu mai apare: schimb imediat, fara histerezis
-                streak = 0; why = "${cur.label()} nu mai apare -> trec imediat pe ${best.label()}"; best
+                // o singura scanare fara el: incerc tot pe el; daca a disparut de fapt, conectarea esueaza
+                // si se aplica excepția „conectare esuata” (trec pe urmatorul din clasament)
+                why = "${cur.label()} nu apare la aceasta scanare ($currentMissing/$MISSING_SCANS), incerc tot pe el"
+                cur
             }
             best === cur -> {
                 streak = 0; why = "raman pe ${cur.label()}"; cur
@@ -172,6 +189,7 @@ class GatewaySelector {
     fun onSuccess(address: String): Boolean {
         val switched = currentAddress != null && currentAddress != address
         gws[address]?.fails = 0.0
+        if (currentAddress != address) currentMissing = 0
         currentAddress = address
         return switched
     }

@@ -147,13 +147,37 @@ class GatewaySelectorTest {
     }
 
     @Test
-    fun gatewayCurentDisparut_schimbImediat() {
+    fun gatewayCurentDisparut_la2ScanariLaRand_schimbImediat() {
         val s = GatewaySelector()
         s.scan(10_000, "A" to -60, "B" to -80)
         s.onSuccess("A")
-        val sel = s.scan(40_000, "B" to -80)!!   // A nu mai apare
-        assertEquals("B", sel.target.address)
-        assertTrue(sel.log.contains("nu mai apare"))
+        // prima scanare fara A: incerc tot pe A, B ramane in clasament ca rezerva
+        val sel1 = s.scan(40_000, "B" to -80)!!
+        assertEquals(listOf("A", "B"), sel1.ranked.map { it.address })
+        assertTrue(sel1.log.contains("1/2"))
+        // a doua la rand: A a disparut -> trec imediat pe B
+        val sel2 = s.scan(70_000, "B" to -80)!!
+        assertEquals("B", sel2.target.address)
+        assertTrue(sel2.log.contains("nu mai apare"))
+    }
+
+    @Test
+    fun gatewayCurentRatatOScanare_apoiAuzit_seriaSeReseteaza() {
+        // cazul de pe Huawei (12.12): placa curenta lipsea fals la cate o scanare
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -60, "B" to -62)
+        s.onSuccess("A")
+        assertEquals("A", s.scan(40_000, "B" to -62)!!.target.address)               // 1/2
+        assertEquals("A", s.scan(70_000, "A" to -60, "B" to -62)!!.target.address)   // auzit din nou: 0
+        assertEquals("A", s.scan(100_000, "B" to -62)!!.target.address)              // iar 1/2, nu 2/2
+    }
+
+    @Test
+    fun gatewayCurentLipsa_siNiciunAltul_null() {
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -60)
+        s.onSuccess("A")
+        assertNull(s.evaluate(40_000))                                                 // nimic auzit
     }
 
     @Test
