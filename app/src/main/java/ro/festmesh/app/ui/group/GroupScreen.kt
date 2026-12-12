@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,17 +41,21 @@ import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import ro.festmesh.app.R
+import ro.festmesh.app.crypto.GroupKey
 import ro.festmesh.app.ui.FestMeshDesign
 
+private const val MaxGroupNameLength = 60
+
 @Composable
-internal fun GroupScreen(onOpenFriends: () -> Unit) {
+internal fun GroupScreen(onOpenFriends: () -> Unit, onOpenPermissions: () -> Unit) {
     var invitation by rememberSaveable { mutableStateOf<String?>(null) }
+    var groupNameInput by rememberSaveable { mutableStateOf("") }
     var showInvitation by rememberSaveable { mutableStateOf(false) }
     var invalidInvitation by rememberSaveable { mutableStateOf(false) }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val scanned = result.contents ?: return@rememberLauncherForActivityResult
-        if (DemoGroupInvite.isValid(scanned)) {
-            invitation = scanned
+        if (GroupKey.parseQr(scanned) != null) {
+            invitation = scanned.trim()
             showInvitation = true
             onOpenFriends()
         } else {
@@ -58,7 +63,9 @@ internal fun GroupScreen(onOpenFriends: () -> Unit) {
         }
     }
     val scanPrompt = stringResource(R.string.group_scan_prompt)
-    val visibleInvitation = invitation.takeIf { showInvitation }
+    val group = remember(invitation) { invitation?.let { GroupKey.parseQr(it) } }
+    val groupName = group?.name
+    val visibleInvitation = invitation.takeIf { group != null && showInvitation }
     BackHandler(enabled = visibleInvitation != null) { showInvitation = false }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -90,11 +97,31 @@ internal fun GroupScreen(onOpenFriends: () -> Unit) {
                 style = MaterialTheme.typography.bodyLarge,
             )
             if (visibleInvitation == null) {
+                if (group != null) {
+                    if (groupName != null) {
+                        Text(
+                            text = stringResource(R.string.group_current_name, groupName),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showInvitation = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.group_show_invitation)) }
+                }
+                OutlinedTextField(
+                    value = groupNameInput,
+                    onValueChange = { if (it.length <= MaxGroupNameLength) groupNameInput = it },
+                    label = { Text(stringResource(R.string.group_name_optional)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         invalidInvitation = false
-                        invitation = DemoGroupInvite.create()
+                        val name = groupNameInput.trim().takeIf { it.isNotEmpty() }
+                        invitation = GroupKey.generate(name).toQr()
                         showInvitation = true
                     },
                 ) { Text(stringResource(R.string.group_create)) }
@@ -118,7 +145,17 @@ internal fun GroupScreen(onOpenFriends: () -> Unit) {
                     )
                 }
                 TextButton(onClick = onOpenFriends) { Text(stringResource(R.string.group_skip)) }
+                TextButton(onClick = onOpenPermissions) {
+                    Text(stringResource(R.string.startup_permissions_title))
+                }
             } else {
+                if (groupName != null) {
+                    Text(
+                        text = groupName,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                }
                 InvitationQr(
                     invitation = visibleInvitation,
                     modifier = Modifier.align(Alignment.CenterHorizontally),

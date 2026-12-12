@@ -2,8 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- R4: BLE catre gateway-uri. Fara BLE (ex. emulator) aplicatia trece pe date demo. -->
+    <!-- Fara BLE (ex. emulator) aplicatia trece pe date demo; fara GPS merge cu blob gol. -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <!-- Android 12+ (API 31+). BLUETOOTH_SCAN FARA neverForLocation: scanarea cere si locatia precisa. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:targetApi="s" />
@@ -17,7 +20,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <!-- Etapa B (foreground service), aceleasi ca in ecranul de permisiuni A2 (alex/hackaton) -->
+    <!-- Serviciul din prim-plan (R4 etapa B), cerute de ecranul de permisiuni A2 -->
     <!-- Notificarea permanenta a serviciului (dialog pe Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -28,6 +31,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity

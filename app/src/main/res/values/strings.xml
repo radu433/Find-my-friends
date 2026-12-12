@@ -1,6 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FestMesh</string>
+    <string name="startup_permissions_title">Permisiuni</string>
+    <string name="startup_permissions_description">Activează accesul pentru a găsi prietenii la festival. Poți continua și reveni aici din ecranul de grup.</string>
+    <string name="startup_bluetooth_title">Bluetooth</string>
+    <string name="startup_bluetooth_description">Găsește punctele de acces FestMesh și se conectează la ele.</string>
+    <string name="startup_bluetooth_action">Permite Bluetooth</string>
+    <string name="startup_location_title">Locație</string>
+    <string name="startup_location_description">Arată poziția ta și distanța până la prieteni. Locația precisă ajută pe distanțe scurte.</string>
+    <string name="startup_location_action">Permite locația</string>
+    <string name="startup_location_approximate">Aproximativă</string>
+    <string name="startup_notifications_title">Notificări</string>
+    <string name="startup_notifications_description">Afișează starea actualizărilor de locație.</string>
+    <string name="startup_notifications_action">Permite notificările</string>
+    <string name="startup_battery_title">Optimizarea bateriei</string>
+    <string name="startup_battery_description">Scutirea reduce restricțiile pentru actualizări când ecranul este stins.</string>
+    <string name="startup_battery_action">Cere scutirea</string>
+    <string name="startup_battery_exempt">Scutire activă</string>
+    <string name="startup_access_granted">Permis</string>
+    <string name="startup_continue">Continuă</string>
+    <string name="startup_close">Înapoi la grup</string>
+    <string name="startup_app_settings">Deschide setările Android</string>
+    <string name="startup_settings_unavailable">Opțiunea nu este disponibilă pe acest dispozitiv.</string>
     <string name="friends_title">Prieteni</string>
     <string name="demo_data">Date de test</string>
     <string name="distance_meters">%1$d m</string>
@@ -27,15 +48,18 @@
     <string name="focus_active">FOCUS activ</string>
     <string name="focus_active_description">FOCUS activ pentru %1$s</string>
     <string name="group_title">Grupul tău</string>
-    <string name="group_start_description">Creează un grup de test sau scanează invitația unui prieten.</string>
+    <string name="group_start_description">Creează un grup sau scanează invitația unui prieten.</string>
+    <string name="group_name_optional">Numele noului grup (opțional)</string>
+    <string name="group_current_name">Grup curent: %1$s</string>
     <string name="group_create">Creează grup</string>
     <string name="group_join">Intră în grup</string>
     <string name="group_skip">Deschide lista demo</string>
     <string name="group_invite_title">Invitație de grup</string>
-    <string name="group_invite_description">Arată codul QR unui prieten ca să intre în grupul de test.</string>
-    <string name="group_invite_qr">Cod QR pentru invitația de test</string>
+    <string name="group_invite_description">Arată codul QR prietenilor pe care vrei să îi inviți în grup.</string>
+    <string name="group_invite_qr">Cod QR pentru invitația de grup</string>
+    <string name="group_show_invitation">Arată invitația grupului</string>
     <string name="group_open_friends">Vezi prietenii</string>
     <string name="group_back">Înapoi la opțiunile de grup</string>
     <string name="group_scan_prompt">Încadrează codul QR al invitației FestMesh</string>
-    <string name="group_invalid_invite">Codul QR nu este o invitație FestMesh de test. Scanează codul afișat în aplicație.</string>
+    <string name="group_invalid_invite">Invitație FestMesh invalidă. Scanează codul QR afișat de un prieten în FestMesh.</string>
 </resources>
