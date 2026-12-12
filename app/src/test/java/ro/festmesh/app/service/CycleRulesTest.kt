@@ -51,6 +51,16 @@ class CycleRulesTest {
     }
 
     @Test
+    fun status133_oSinguraReincercarePeAcelasiGateway() {
+        assertTrue(CycleRules.retrySameGateway(133, whileConnecting = true, alreadyRetried = false))
+        assertFalse(CycleRules.retrySameGateway(133, whileConnecting = true, alreadyRetried = true))  // a doua oara: failover
+        assertFalse(CycleRules.retrySameGateway(8, whileConnecting = true, alreadyRetried = false))   // alt status (timeout legatura)
+        assertFalse(CycleRules.retrySameGateway(null, whileConnecting = true, alreadyRetried = false)) // timeout-ul nostru
+        assertFalse(CycleRules.retrySameGateway(133, whileConnecting = false, alreadyRetried = false)) // dupa scriere
+        assertEquals(300, CycleRules.RETRY_SAME_GATEWAY_MS)
+    }
+
+    @Test
     fun timeouturile_caInAplicatiaDeTest() {
         assertEquals(4_000, CycleRules.RESP_TIMEOUT_MS)
         assertEquals(6_000, CycleRules.CONNECT_TIMEOUT_MS)

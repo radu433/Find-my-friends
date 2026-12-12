@@ -39,6 +39,17 @@ object CycleRules {
     /** Mai incerc un gateway in acest ciclu? Max 3 incercari, cel mult cate gateway-uri am auzit. */
     fun canTry(tryIndex: Int, candidates: Int): Boolean = tryIndex < min(candidates, MAX_TRIES)
 
+    /** GATT_ERROR generic de pe Android: apare des la prima conectare si de obicei trece la a doua incercare. */
+    const val GATT_STATUS_133 = 133
+    const val RETRY_SAME_GATEWAY_MS = 300L
+
+    /**
+     * Conectare picata cu status 133: o singura reincercare pe ACELASI gateway dupa ~300 ms, fara penalizare;
+     * daca pica si a doua oara, failover ca la orice alt esec.
+     */
+    fun retrySameGateway(gattStatus: Int?, whileConnecting: Boolean, alreadyRetried: Boolean): Boolean =
+        whileConnecting && gattStatus == GATT_STATUS_133 && !alreadyRetried
+
     enum class OnError { TRY_OTHER_GATEWAY, END_CYCLE }
 
     /** 4 (gateway ocupat) se rezolva cu alt gateway; 1/2/3 (casa grupului, cadru invalid) nu. */

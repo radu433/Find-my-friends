@@ -28,8 +28,11 @@ sealed class ExchangeResult {
     /** 0x82. */
     class GatewayError(val error: Frame.Error) : ExchangeResult()
 
-    /** Conectare esuata, timeout, conexiune inchisa inainte de raspuns. Gateway-ul e de vina. */
-    class Failed(val reason: String, val whileConnecting: Boolean) : ExchangeResult()
+    /**
+     * Conectare esuata, timeout, conexiune inchisa inainte de raspuns. Gateway-ul e de vina.
+     * [gattStatus] = statusul din onConnectionStateChange, daca asa s-a terminat (133 = GATT_ERROR).
+     */
+    class Failed(val reason: String, val whileConnecting: Boolean, val gattStatus: Int? = null) : ExchangeResult()
 }
 
 /**
@@ -116,8 +119,8 @@ class NusExchange(
                     g.requestMtu(MTU)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     finish(
-                        if (waitingResponse) ExchangeResult.Failed("gateway-ul a inchis conexiunea inainte de raspuns", false)
-                        else ExchangeResult.Failed("conectare esuata (status $status)", true)
+                        if (waitingResponse) ExchangeResult.Failed("gateway-ul a inchis conexiunea inainte de raspuns", false, status)
+                        else ExchangeResult.Failed("conectare esuata (status $status)", true, status)
                     )
                 }
             }

@@ -105,6 +105,8 @@ class RealFriendsRepository(
     private var exchange: NusExchange? = null
     private var ranked: List<GatewayState> = emptyList()
     private var tryIndex = 0
+    /** Am folosit deja reincercarea dupa status 133 pe gateway-ul ranked[tryIndex]. */
+    private var retriedSameGateway = false
     private var request = ByteArray(0)
     private var requestIsFocus = false
     private var cycleStart = 0L
@@ -253,6 +255,7 @@ class RealFriendsRepository(
         log(sel.log)
         ranked = sel.ranked
         tryIndex = 0
+        retriedSameGateway = false
         if (!buildRequest()) { schedule(CycleRules.RETRY_SOON_MS); return }
         attempt()
     }
@@ -312,6 +315,13 @@ class RealFriendsRepository(
             }
             is ExchangeResult.Failed -> {
                 log("!!! ${g.label()}: ${r.reason}")
+                if (CycleRules.retrySameGateway(r.gattStatus, r.whileConnecting, retriedSameGateway)) {
+                    // 133 = GATT_ERROR generic: o reincercare pe acelasi gateway, fara penalizare
+                    retriedSameGateway = true
+                    log("status 133: reincerc o data pe ${g.label()} in ${CycleRules.RETRY_SAME_GATEWAY_MS} ms")
+                    ui.postDelayed(nextTryRunnable, CycleRules.RETRY_SAME_GATEWAY_MS)
+                    return
+                }
                 selector.onAttemptFailed(g.address)
                 nextTry()
             }
@@ -319,6 +329,7 @@ class RealFriendsRepository(
     }
 
     private fun nextTry() {
+        retriedSameGateway = false
         tryIndex++
         if (CycleRules.canTry(tryIndex, ranked.size)) log("incerc imediat urmatorul: ${ranked[tryIndex].label()}")
         ui.postDelayed(nextTryRunnable, CycleRules.NEXT_TRY_MS)
