@@ -4,9 +4,13 @@
     <string name="friends_title">Prieteni</string>
     <string name="demo_data">Date de test</string>
     <string name="distance_meters">%1$d m</string>
+    <string name="distance_nearby">Aproape (sub ~%1$d m)</string>
+    <string name="distance_with_uncertainty">%1$d m (±%2$d m)</string>
+    <string name="distance_unknown_uncertainty">%1$d m (±?)</string>
     <string name="updated_seconds_ago">Acum %1$d s</string>
-    <string name="relay_label">prin releu, ±10 m</string>
-    <string name="location_unavailable">Poziție indisponibilă</string>
+    <string name="relay_label">prin releu, ±%1$d m</string>
+    <string name="relay_unknown_accuracy">prin releu, ±?</string>
+    <string name="unknown_accuracy">Precizie ±?</string>
     <string name="no_friends">Niciun prieten în grup</string>
     <string name="friends_list">Listă</string>
     <string name="friends_map">Hartă</string>
@@ -16,6 +20,8 @@
     <string name="map_no_locations">Nicio poziție disponibilă pe hartă.</string>
     <string name="map_unavailable_friends">Fără poziție: %1$s</string>
     <string name="map_relay_marker">%1$s, poziție prin releu</string>
+    <string name="map_you">Tu</string>
+    <string name="map_you_unknown_accuracy">Tu (±?)</string>
     <string name="focus_action">FOCUS</string>
     <string name="focus_action_description">Pornește FOCUS pentru %1$s</string>
     <string name="focus_active">FOCUS activ</string>

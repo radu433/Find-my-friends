@@ -1,64 +1,28 @@
 package ro.festmesh.app.ui.friends
 
-import android.os.SystemClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
-
-private const val FocusDurationMillis = 120_000L
-private const val FocusRefreshMillis = 4_000L
-private const val MillisPerSecond = 1_000L
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import ro.festmesh.app.data.FriendsViewModel
 
 @Composable
 internal fun DemoFriendsScreen() {
-    val members = FakeFriends.members
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var focusedFriendId by rememberSaveable { mutableStateOf<String?>(null) }
-    var focusStartedAt by rememberSaveable { mutableLongStateOf(0L) }
-    var lastUpdates by rememberSaveable {
-        mutableStateOf(LongArray(members.size) { index ->
-            now - (members[index].location?.ageSeconds ?: 0) * MillisPerSecond
-        })
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(MillisPerSecond)
-            now = SystemClock.elapsedRealtime()
-            val id = focusedFriendId ?: continue
-            val elapsed = now - focusStartedAt
-            if (elapsed >= FocusDurationMillis) {
-                focusedFriendId = null
-                continue
-            }
-            val index = members.indexOfFirst { it.id == id && it.location != null }
-            if (index >= 0 && elapsed >= FocusRefreshMillis) {
-                val latestUpdate = focusStartedAt + elapsed / FocusRefreshMillis * FocusRefreshMillis
-                if (latestUpdate > lastUpdates[index]) {
-                    lastUpdates = lastUpdates.copyOf().apply { this[index] = latestUpdate }
-                }
-            }
-        }
-    }
-
-    val friends = members.mapIndexed { index, friend ->
-        val location = friend.location ?: return@mapIndexed friend
-        val age = ((now - lastUpdates[index]).coerceAtLeast(0) / MillisPerSecond).toInt()
-        friend.copy(location = location.copy(ageSeconds = age))
-    }
+    val model: FriendsViewModel = viewModel(factory = FriendsViewModel.Factory)
+    val members by model.members.collectAsStateWithLifecycle()
+    val myPosition by model.myPosition.collectAsStateWithLifecycle()
     FriendsScreen(
-        friends = friends,
+        members = members,
+        myPosition = myPosition,
         demoMode = true,
-        focusedFriendId = focusedFriendId,
-        onFocusRequested = { id ->
-            focusStartedAt = SystemClock.elapsedRealtime()
-            focusedFriendId = id
-        },
+        memberNames = DemoMemberNames,
+        onFocusRequested = model::focus,
     )
 }
+
+private val DemoMemberNames = mapOf(
+    0x1A2B3C4D to "Ana",
+    0x5E6F7081 to "Vlad",
+    0x92A3B4C5.toInt() to "Ioana",
+    0xD6E7F809.toInt() to "Mara",
+)

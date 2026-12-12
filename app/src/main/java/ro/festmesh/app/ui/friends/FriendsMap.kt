@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -40,41 +43,56 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 import ro.festmesh.app.R
+import ro.festmesh.app.data.Member
+import ro.festmesh.app.data.MyPosition
+import ro.festmesh.app.data.Source
 import ro.festmesh.app.ui.FestMeshDesign
 
 private const val MetersPerDegree = 111_195.0
-private const val RelayRadiusMeters = 10f
 private const val MinimumSpanMeters = 80f
 private val MapInset = 48.dp
 private val MarkerLabelWidth = 96.dp
 
 @Composable
 internal fun FriendsMap(
-    friends: List<FriendUiState>,
-    selectedId: String?,
-    onSelect: (String) -> Unit,
-    focusedFriendId: String?,
-    onFocusRequested: ((String) -> Unit)?,
+    members: List<Member>,
+    myPosition: MyPosition?,
+    memberNames: Map<Int, String>,
+    selectedId: Int?,
+    onSelect: (Int) -> Unit,
+    onFocusRequested: ((Int) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val locations = remember(friends) { projectLocations(friends) }
-    val selected = locations.firstOrNull { it.friend.id == selectedId } ?: locations.firstOrNull()
-    val mappedIds = locations.mapTo(hashSetOf()) { it.friend.id }
-    val unavailable = friends.filterNot { it.id in mappedIds }.joinToString { it.name }
+    val validMembers = members.filter { validCoordinates(it.lat, it.lon) }
+    val me = myPosition?.takeIf { validCoordinates(it.lat, it.lon) }
+    val origin = me ?: validMembers.firstOrNull()?.let { MyPosition(it.lat, it.lon, null) }
+    val markers = if (origin == null) emptyList() else validMembers.map { member ->
+        MapMarker(
+            member = member,
+            name = memberName(member.mid, memberNames),
+            position = MapPosition(projectLocation(member.lat, member.lon, origin), member.accuracyM),
+        )
+    }
+    val ownPosition = me?.let { MapPosition(Offset.Zero, it.accuracyM) }
+    val selected = markers.firstOrNull { it.member.mid == selectedId } ?: markers.firstOrNull()
+    val unavailable = members.filterNot { validCoordinates(it.lat, it.lon) }
+        .joinToString { memberName(it.mid, memberNames) }
 
     Column(verticalArrangement = Arrangement.spacedBy(FestMeshDesign.space12)) {
-        if (selected == null) {
-            Text(
-                text = stringResource(if (friends.isEmpty()) R.string.no_friends else R.string.map_no_locations),
-                modifier = Modifier.padding(vertical = FestMeshDesign.space16),
-                color = colors.onSurfaceVariant,
+        if (markers.isNotEmpty() || ownPosition != null) {
+            MapPanel(markers, ownPosition, selected?.member?.mid, onSelect)
+        }
+        if (selected != null) {
+            FriendRow(
+                member = selected.member,
+                name = selected.name,
+                onFocusRequested = onFocusRequested,
             )
         } else {
-            MapPanel(locations, selected.friend.id, onSelect)
-            FriendRow(
-                friend = selected.friend,
-                focusActive = selected.friend.id == focusedFriendId,
-                onFocusRequested = onFocusRequested,
+            Text(
+                text = stringResource(if (members.isEmpty()) R.string.no_friends else R.string.map_no_locations),
+                modifier = Modifier.padding(vertical = FestMeshDesign.space16),
+                color = colors.onSurfaceVariant,
             )
         }
         if (unavailable.isNotEmpty()) {
@@ -89,7 +107,12 @@ internal fun FriendsMap(
 }
 
 @Composable
-private fun MapPanel(markers: List<MapMarker>, selectedId: String, onSelect: (String) -> Unit) {
+private fun MapPanel(
+    markers: List<MapMarker>,
+    ownPosition: MapPosition?,
+    selectedId: Int?,
+    onSelect: (Int) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -100,10 +123,11 @@ private fun MapPanel(markers: List<MapMarker>, selectedId: String, onSelect: (St
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).aspectRatio(1f),
         ) {
-            val viewport = remember(markers, maxWidth, maxHeight) {
-                fittedViewport(markers, maxWidth.value, maxHeight.value)
+            val positions = markers.map { it.position } + listOfNotNull(ownPosition)
+            val viewport = remember(positions, maxWidth, maxHeight) {
+                fittedViewport(positions, maxWidth.value, maxHeight.value)
             }
-            MapGrid(markers, viewport, Modifier.matchParentSize())
+            MapGrid(markers, ownPosition, viewport, Modifier.matchParentSize())
             Text(
                 text = stringResource(R.string.schematic_map),
                 modifier = Modifier.align(Alignment.TopStart).padding(FestMeshDesign.space12),
@@ -119,13 +143,29 @@ private fun MapPanel(markers: List<MapMarker>, selectedId: String, onSelect: (St
                 style = MaterialTheme.typography.labelLarge,
             )
             MapScale(viewport, Modifier.align(Alignment.BottomStart).padding(FestMeshDesign.space12))
+            if (ownPosition != null) {
+                Row(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(FestMeshDesign.space12),
+                    horizontalArrangement = Arrangement.spacedBy(FestMeshDesign.space4),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Canvas(Modifier.size(8.dp)) { drawCircle(colors.onSurface) }
+                    Text(
+                        text = stringResource(
+                            if (ownPosition.accuracyM == null) R.string.map_you_unknown_accuracy else R.string.map_you,
+                        ),
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
             markers.forEach { marker ->
-                val point = viewport.place(marker.meters)
-                val selected = marker.friend.id == selectedId
+                val point = viewport.place(marker.position.meters)
+                val selected = marker.member.mid == selectedId
                 MarkerButton(
                     marker = marker,
                     selected = selected,
-                    onClick = { onSelect(marker.friend.id) },
+                    onClick = { onSelect(marker.member.mid) },
                     modifier = Modifier.absoluteOffset(
                         x = point.x.dp - MarkerLabelWidth / 2,
                         y = point.y.dp - FestMeshDesign.touchTarget / 2,
@@ -137,7 +177,12 @@ private fun MapPanel(markers: List<MapMarker>, selectedId: String, onSelect: (St
 }
 
 @Composable
-private fun MapGrid(markers: List<MapMarker>, viewport: MapViewport, modifier: Modifier) {
+private fun MapGrid(
+    markers: List<MapMarker>,
+    ownPosition: MapPosition?,
+    viewport: MapViewport,
+    modifier: Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     Canvas(modifier) {
         drawRect(Brush.radialGradient(listOf(colors.primary.copy(alpha = FestMeshDesign.accentTint), Color.Transparent)))
@@ -153,20 +198,34 @@ private fun MapGrid(markers: List<MapMarker>, viewport: MapViewport, modifier: M
             val y = center.y + index * step
             drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), lineWidth)
         }
-        markers.filter { it.relayed }.forEach { marker ->
-            val point = viewport.place(marker.meters)
-            val center = Offset(point.x.dp.toPx(), point.y.dp.toPx())
-            val radius = (RelayRadiusMeters * viewport.dpPerMeter).dp.toPx()
-            drawCircle(colors.secondary.copy(alpha = FestMeshDesign.accentTint), radius, center)
+        fun drawAccuracy(position: MapPosition, color: Color, dashed: Boolean = false) {
+            val accuracy = position.accuracyM ?: return
+            val point = viewport.place(position.meters)
+            val centerPx = Offset(point.x.dp.toPx(), point.y.dp.toPx())
+            val radius = (accuracy * viewport.dpPerMeter).dp.toPx()
+            drawCircle(color.copy(alpha = FestMeshDesign.accentTint), radius, centerPx)
             drawCircle(
-                colors.secondary.copy(alpha = FestMeshDesign.accentBorder),
+                color.copy(alpha = FestMeshDesign.accentBorder),
                 radius,
-                center,
+                centerPx,
                 style = Stroke(
                     width = lineWidth,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(lineWidth * 4, lineWidth * 3)),
+                    pathEffect = if (dashed) {
+                        PathEffect.dashPathEffect(floatArrayOf(lineWidth * 4, lineWidth * 3))
+                    } else {
+                        null
+                    },
                 ),
             )
+        }
+        markers.forEach { marker ->
+            val relayed = marker.member.source == Source.RELAY
+            drawAccuracy(marker.position, if (relayed) colors.secondary else colors.primary, dashed = relayed)
+        }
+        ownPosition?.let { position ->
+            drawAccuracy(position, colors.onSurface)
+            val point = viewport.place(position.meters)
+            drawCircle(colors.onSurface, 4.dp.toPx(), Offset(point.x.dp.toPx(), point.y.dp.toPx()))
         }
     }
 }
@@ -192,29 +251,30 @@ private fun MapScale(viewport: MapViewport, modifier: Modifier) {
 @Composable
 private fun MarkerButton(marker: MapMarker, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val accent = if (marker.relayed) colors.secondary else colors.primary
-    val name = marker.friend.name
-    val description = if (marker.relayed) stringResource(R.string.map_relay_marker, name) else name
+    val relayed = marker.member.source == Source.RELAY
+    val accent = if (relayed) colors.secondary else colors.primary
+    val name = marker.name
+    val description = if (relayed) stringResource(R.string.map_relay_marker, name) else name
     Column(modifier.width(MarkerLabelWidth), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier.size(FestMeshDesign.touchTarget)
                 .selectable(selected = selected, role = Role.Button, onClick = onClick)
-                .clearAndSetSemantics { contentDescription = description },
+                .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                modifier = Modifier.size(FestMeshDesign.space32),
-                color = if (selected) accent else colors.surface,
-                contentColor = if (selected) colors.background else colors.onSurface,
+                modifier = Modifier.size(if (selected) FestMeshDesign.space12 else FestMeshDesign.space8),
+                color = if (relayed && !selected) colors.surface else accent,
                 shape = FestMeshDesign.pillShape,
                 border = BorderStroke(FestMeshDesign.borderWidth, accent),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(text = name.take(1).uppercase(), style = MaterialTheme.typography.titleSmall)
-                }
-            }
+            ) {}
         }
-        Surface(color = colors.surface, shape = FestMeshDesign.pillShape) {
+        Surface(
+            modifier = Modifier.offset(y = -FestMeshDesign.space12),
+            color = if (selected) accent else colors.surface,
+            contentColor = if (selected) colors.background else colors.onSurface,
+            shape = FestMeshDesign.pillShape,
+        ) {
             Text(
                 text = name,
                 modifier = Modifier.padding(horizontal = FestMeshDesign.space8, vertical = FestMeshDesign.space4)
@@ -227,7 +287,9 @@ private fun MarkerButton(marker: MapMarker, selected: Boolean, onClick: () -> Un
     }
 }
 
-private data class MapMarker(val friend: FriendUiState, val meters: Offset, val relayed: Boolean)
+private data class MapPosition(val meters: Offset, val accuracyM: Int?)
+
+private data class MapMarker(val member: Member, val name: String, val position: MapPosition)
 
 private data class MapViewport(
     val centerDp: Offset,
@@ -238,32 +300,23 @@ private data class MapViewport(
     fun place(meters: Offset): Offset = centerDp + (meters - centerMeters) * dpPerMeter
 }
 
-private fun projectLocations(friends: List<FriendUiState>): List<MapMarker> {
-    val located = friends.mapNotNull { friend ->
-        friend.location
-            ?.takeIf { it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 }
-            ?.let { friend to it }
-    }
-    val origin = located.firstOrNull()?.second ?: return emptyList()
-    val longitudeScale = MetersPerDegree * cos(origin.latitude * PI / 180)
-    return located.map { (friend, location) ->
-        val longitudeDelta = (location.longitude - origin.longitude + 540) % 360 - 180
-        MapMarker(
-            friend = friend,
-            meters = Offset(
-                x = (longitudeDelta * longitudeScale).toFloat(),
-                y = ((origin.latitude - location.latitude) * MetersPerDegree).toFloat(),
-            ),
-            relayed = location.source == LocationSource.Relay,
-        )
-    }
+private fun validCoordinates(lat: Double, lon: Double): Boolean =
+    lat in -90.0..90.0 && lon in -180.0..180.0
+
+private fun projectLocation(lat: Double, lon: Double, origin: MyPosition): Offset {
+    val longitudeScale = MetersPerDegree * cos(origin.lat * PI / 180)
+    val longitudeDelta = (lon - origin.lon + 540) % 360 - 180
+    return Offset(
+        x = (longitudeDelta * longitudeScale).toFloat(),
+        y = ((origin.lat - lat) * MetersPerDegree).toFloat(),
+    )
 }
 
-private fun fittedViewport(markers: List<MapMarker>, width: Float, height: Float): MapViewport {
-    val left = markers.minOf { it.meters.x }
-    val right = markers.maxOf { it.meters.x }
-    val top = markers.minOf { it.meters.y }
-    val bottom = markers.maxOf { it.meters.y }
+private fun fittedViewport(positions: List<MapPosition>, width: Float, height: Float): MapViewport {
+    val left = positions.minOf { it.meters.x - (it.accuracyM ?: 0) }
+    val right = positions.maxOf { it.meters.x + (it.accuracyM ?: 0) }
+    val top = positions.minOf { it.meters.y - (it.accuracyM ?: 0) }
+    val bottom = positions.maxOf { it.meters.y + (it.accuracyM ?: 0) }
     val usableWidth = (width - 2 * MapInset.value).coerceAtLeast(1f)
     val usableHeight = (height - 2 * MapInset.value).coerceAtLeast(1f)
     val scale = minOf(
