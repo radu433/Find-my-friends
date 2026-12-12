@@ -101,7 +101,7 @@ internal fun StartupPermissionsScreen(
                 title = R.string.startup_bluetooth_title,
                 description = R.string.startup_bluetooth_description,
                 status = R.string.startup_access_granted.takeIf { access.bluetooth },
-                action = R.string.startup_bluetooth_action,
+                action = R.string.startup_bluetooth_action.takeUnless { access.bluetooth },
             ) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     requestPermissions.launch(arrayOf(permission.BLUETOOTH_SCAN, permission.BLUETOOTH_CONNECT))
@@ -115,7 +115,11 @@ internal fun StartupPermissionsScreen(
                     access.approximateLocation -> R.string.startup_location_approximate
                     else -> null
                 },
-                action = R.string.startup_location_action,
+                action = when {
+                    access.preciseLocation -> null
+                    access.approximateLocation -> R.string.startup_location_precise_action
+                    else -> R.string.startup_location_action
+                },
             ) {
                 requestPermissions.launch(arrayOf(permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION))
             }
@@ -123,7 +127,7 @@ internal fun StartupPermissionsScreen(
                 title = R.string.startup_notifications_title,
                 description = R.string.startup_notifications_description,
                 status = R.string.startup_access_granted.takeIf { access.notifications },
-                action = R.string.startup_notifications_action,
+                action = R.string.startup_notifications_action.takeUnless { access.notifications },
             ) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     requestPermissions.launch(arrayOf(permission.POST_NOTIFICATIONS))
@@ -135,7 +139,7 @@ internal fun StartupPermissionsScreen(
                 title = R.string.startup_battery_title,
                 description = R.string.startup_battery_description,
                 status = R.string.startup_battery_exempt.takeIf { access.batteryExempt },
-                action = R.string.startup_battery_action,
+                action = R.string.startup_battery_action.takeUnless { access.batteryExempt },
             ) {
                 openSystemScreen(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri))
             }
@@ -165,7 +169,7 @@ private fun PermissionCard(
     @StringRes title: Int,
     @StringRes description: Int,
     @StringRes status: Int?,
-    @StringRes action: Int,
+    @StringRes action: Int?,
     onRequest: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -188,15 +192,16 @@ private fun PermissionCard(
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (status == null) {
-                OutlinedButton(onClick = onRequest) { Text(stringResource(action)) }
-            } else {
+            if (status != null) {
                 Text(
                     text = stringResource(status),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = colors.primary,
                     style = MaterialTheme.typography.labelMedium,
                 )
+            }
+            if (action != null) {
+                OutlinedButton(onClick = onRequest) { Text(stringResource(action)) }
             }
         }
     }

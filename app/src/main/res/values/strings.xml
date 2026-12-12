@@ -9,6 +9,7 @@
     <string name="startup_location_title">Locație</string>
     <string name="startup_location_description">Arată poziția ta și distanța până la prieteni. Locația precisă ajută pe distanțe scurte.</string>
     <string name="startup_location_action">Permite locația</string>
+    <string name="startup_location_precise_action">Permite locația precisă</string>
     <string name="startup_location_approximate">Aproximativă</string>
     <string name="startup_notifications_title">Notificări</string>
     <string name="startup_notifications_description">Afișează starea actualizărilor de locație.</string>
@@ -23,6 +24,12 @@
     <string name="startup_app_settings">Deschide setările Android</string>
     <string name="startup_settings_unavailable">Opțiunea nu este disponibilă pe acest dispozitiv.</string>
     <string name="friends_title">Prieteni</string>
+    <string name="friends_gateway_searching">Se caută puncte de acces FestMesh…</string>
+    <string name="friends_gateway_connected">Conectat la %1$s</string>
+    <string name="friends_updates_stopped">Actualizările sunt oprite.</string>
+    <string name="friends_updates_start">Pornește actualizările</string>
+    <string name="friends_updates_stop">Oprește actualizările</string>
+    <string name="friends_fast_updates">Mod de actualizare rapidă activ</string>
     <string name="demo_data">Date de test</string>
     <string name="distance_meters">%1$d m</string>
     <string name="distance_nearby">Aproape (sub ~%1$d m)</string>

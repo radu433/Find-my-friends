@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,14 +39,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import kotlin.math.roundToInt
 import ro.festmesh.app.R
+import ro.festmesh.app.data.LinkStatus
 import ro.festmesh.app.data.Member
 import ro.festmesh.app.data.MyPosition
 import ro.festmesh.app.data.Source
@@ -60,10 +64,17 @@ fun FriendsScreen(
     demoMode: Boolean = false,
     memberNames: Map<Int, String> = emptyMap(),
     onFocusRequested: ((Int) -> Unit)? = null,
+    linkStatus: LinkStatus? = null,
+    onToggleUpdates: (() -> Unit)? = null,
 ) {
     var showMap by rememberSaveable { mutableStateOf(false) }
     var mapSelection by rememberSaveable { mutableStateOf<Int?>(null) }
     val colors = MaterialTheme.colorScheme
+    val visibleMembers = if (linkStatus?.running == false) {
+        members.map { if (it.inFocus) it.copy(inFocus = false) else it }
+    } else {
+        members
+    }
     Surface(modifier = modifier.fillMaxSize(), color = colors.background) {
         LazyColumn(
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
@@ -78,13 +89,18 @@ fun FriendsScreen(
             item {
                 FriendsHeader(demoMode)
             }
+            if (linkStatus != null) {
+                item {
+                    FriendsLinkStatus(linkStatus, onToggleUpdates)
+                }
+            }
             item {
                 FriendsViewSelector(showMap = showMap, onSelect = { showMap = it })
             }
             if (showMap) {
                 item {
                     FriendsMap(
-                        members = members,
+                        members = visibleMembers,
                         myPosition = myPosition,
                         memberNames = memberNames,
                         selectedId = mapSelection,
@@ -92,7 +108,7 @@ fun FriendsScreen(
                         onSelect = { mapSelection = it },
                     )
                 }
-            } else if (members.isEmpty()) {
+            } else if (visibleMembers.isEmpty()) {
                 item {
                     Text(
                         text = stringResource(R.string.no_friends),
@@ -101,11 +117,58 @@ fun FriendsScreen(
                     )
                 }
             } else {
-                items(members, key = { it.mid }) { member ->
+                items(visibleMembers, key = { it.mid }) { member ->
                     FriendRow(
                         member = member,
                         name = memberName(member.mid, memberNames),
                         onFocusRequested = onFocusRequested,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsLinkStatus(status: LinkStatus, onToggleUpdates: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val error = status.lastError.takeIf { status.running }
+    val message = when {
+        !status.running -> stringResource(R.string.friends_updates_stopped)
+        error != null -> error
+        status.gateway != null -> stringResource(R.string.friends_gateway_connected, status.gateway)
+        else -> stringResource(R.string.friends_gateway_searching)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(FestMeshDesign.borderWidth, colors.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(FestMeshDesign.space12),
+            verticalArrangement = Arrangement.spacedBy(FestMeshDesign.space4),
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = if (error == null) colors.onSurface else colors.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (status.running && status.focusActive) {
+                Text(
+                    text = stringResource(R.string.friends_fast_updates),
+                    color = colors.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (onToggleUpdates != null) {
+                TextButton(onClick = onToggleUpdates) {
+                    Text(
+                        stringResource(
+                            if (status.running) R.string.friends_updates_stop else R.string.friends_updates_start,
+                        ),
                     )
                 }
             }

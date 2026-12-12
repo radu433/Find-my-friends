@@ -17,7 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import ro.festmesh.app.ui.FestMeshTheme
-import ro.festmesh.app.ui.friends.DemoFriendsScreen
+import ro.festmesh.app.ui.friends.FriendsRoute
 import ro.festmesh.app.ui.group.GroupScreen
 import ro.festmesh.app.ui.startup.StartupPermissionsScreen
 
@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class FriendsMode { Live, Demo }
+
 @Composable
 private fun FestMeshDemo(activity: ComponentActivity) {
     val startupPreferences = remember(activity) {
@@ -42,10 +44,10 @@ private fun FestMeshDemo(activity: ComponentActivity) {
         mutableStateOf(startupPreferences.getBoolean("onboarding_completed", false))
     }
     var showPermissions by rememberSaveable { mutableStateOf(!onboardingCompleted) }
-    var showFriends by rememberSaveable { mutableStateOf(false) }
+    var friendsMode by rememberSaveable { mutableStateOf<FriendsMode?>(null) }
     val groupScreenState = rememberSaveableStateHolder()
 
-    BackHandler(enabled = showFriends && !showPermissions) { showFriends = false }
+    BackHandler(enabled = friendsMode != null && !showPermissions) { friendsMode = null }
     BackHandler(enabled = showPermissions && onboardingCompleted) { showPermissions = false }
     when {
         showPermissions -> StartupPermissionsScreen(
@@ -59,10 +61,11 @@ private fun FestMeshDemo(activity: ComponentActivity) {
                 showPermissions = false
             },
         )
-        showFriends -> DemoFriendsScreen()
+        friendsMode != null -> FriendsRoute(demoRequested = friendsMode == FriendsMode.Demo)
         else -> groupScreenState.SaveableStateProvider("group") {
             GroupScreen(
-                onOpenFriends = { showFriends = true },
+                onOpenFriends = { friendsMode = FriendsMode.Live },
+                onOpenDemo = { friendsMode = FriendsMode.Demo },
                 onOpenPermissions = { showPermissions = true },
             )
         }
