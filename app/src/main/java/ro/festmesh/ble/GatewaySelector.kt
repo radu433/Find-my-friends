@@ -9,8 +9,9 @@ import kotlin.math.max
  *
  *   scor = −(putere − mediana RSSI) + 10·log10(rata reclamelor) − 0,1·incarcare − 10·esecuri
  *
- * Trecem pe alt gateway doar daca e mai bun cu cel putin 5 dB la 2 scanari la rand, sau imediat
- * daca cel curent nu mai apare.
+ * Trecem pe alt gateway daca cel curent e depasit cu cel putin 5 dB la 2 scanari la rand (de
+ * oricare altul, nu neaparat acelasi: in miscare castigatorul se schimba de la o scanare la alta),
+ * imediat daca e depasit cu cel putin 15 dB, sau imediat daca cel curent nu mai apare.
  */
 class GatewaySelector(private val log: (String) -> Unit) {
 
@@ -18,6 +19,7 @@ class GatewaySelector(private val log: (String) -> Unit) {
         const val SCAN_MS = 2000L  // fereastra pentru mediana RSSI
         const val HYST_DB = 5.0
         const val HYST_SCANS = 2
+        const val HYST_NOW_DB = 15.0 // diferenta la care trecem imediat, fara a doua scanare
         const val K_LOAD = 0.1     // dB pierduti per cerere/minut
         const val FAIL_PEN_DB = 10.0
 
@@ -30,7 +32,7 @@ class GatewaySelector(private val log: (String) -> Unit) {
     /** Gateway-ul cu care a mers ultimul ciclu. */
     var currentAddr: String? = null
 
-    private var streakAddr: String? = null
+    /** Cate scanari la rand a fost depasit gateway-ul curent cu cel putin HYST_DB. */
     private var streak = 0
 
     /**
@@ -75,12 +77,13 @@ class GatewaySelector(private val log: (String) -> Unit) {
                 cur
             }
             best.score >= cur.score + HYST_DB -> {
-                if (best.addr == streakAddr) streak++ else {
-                    streakAddr = best.addr
-                    streak = 1
-                }
+                streak++
                 val d = best.score - cur.score
-                if (streak >= HYST_SCANS) {
+                if (d >= HYST_NOW_DB) {
+                    log("trec imediat de pe ${cur.label()} pe ${best.label()} (+%.1f dB)".format(d))
+                    streak = 0
+                    best
+                } else if (streak >= HYST_SCANS) {
                     log("trec de pe ${cur.label()} pe ${best.label()} (+%.1f dB, %d scanari la rand)".format(d, streak))
                     streak = 0
                     best
