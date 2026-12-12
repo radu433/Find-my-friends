@@ -1,5 +1,6 @@
 package ro.festmesh.app.service
 
+import ro.festmesh.app.protocol.GatewayPosition
 import kotlin.math.log10
 import kotlin.math.max
 
@@ -12,6 +13,12 @@ class GatewayState internal constructor(val address: String) {
     var name = ""; internal set
     var txPowerDbm = 0; internal set
     var load = 0; internal set
+
+    /**
+     * Pozitia anuntata in scan response (comanda P din firmware). Pastrata cand un pachet vine fara scan response:
+     * doar o valoare noua o inlocuieste. null = gateway-ul n-are pozitie setata (sau n-am primit-o inca).
+     */
+    var position: GatewayPosition? = null; internal set
 
     /** (moment, RSSI), pastrate [GatewaySelector.KEEP_SAMPLES_MS]. */
     internal val samples = ArrayDeque<Pair<Long, Int>>()
@@ -101,8 +108,12 @@ class GatewaySelector {
     fun isExcluded(address: String, nowMs: Long): Boolean = (excludedUntil[address] ?: 0L) > nowMs
     val current: GatewayState? get() = currentAddress?.let { gws[it] }
 
-    fun onAdvert(address: String, id: Int, txPowerDbm: Int, load: Int, rssi: Int, nowMs: Long, name: String? = null) {
+    fun onAdvert(
+        address: String, id: Int, txPowerDbm: Int, load: Int, rssi: Int, nowMs: Long, name: String? = null,
+        position: GatewayPosition? = null,
+    ) {
         val g = gws.getOrPut(address) { GatewayState(address) }
+        if (position != null) g.position = position
         g.id = id
         g.txPowerDbm = txPowerDbm
         g.load = load
