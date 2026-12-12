@@ -33,7 +33,7 @@ object DataSource {
 
     fun createRepository(context: Context, scope: CoroutineScope): FriendsRepository =
         if (isDemo(context)) FakeFriendsRepository(scope)
-        else RealFriendsRepository(context, scope, groupStore(context), PrefsIdentityStore(context))
+        else RealFriendsRepository(context, scope)
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
