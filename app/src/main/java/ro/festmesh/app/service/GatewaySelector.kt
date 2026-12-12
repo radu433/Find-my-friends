@@ -47,6 +47,8 @@ class GatewaySelector {
         const val FAIL_PEN_DB = 10.0
         const val HYST_DB = 5.0
         const val HYST_SCANS = 2
+        /** Depasit cu atat de mult: schimb imediat, fara sa astept a doua scanare. */
+        const val SWITCH_NOW_DB = 15.0
         const val KEEP_SAMPLES_MS = 15_000L
         /** Rata minima in log10, ca un gateway cu un singur anunt sa nu ia -infinit. */
         const val MIN_RATE = 0.5
@@ -68,7 +70,12 @@ class GatewaySelector {
     /** Gateway-ul cu care a reusit ultimul ciclu (se schimba doar la succes). */
     var currentAddress: String? = null
         private set
-    private var streakAddress: String? = null
+
+    /**
+     * Cate scanari la rand gateway-ul curent a fost depasit cu >= 5 dB de ORICARE alt gateway.
+     * Nu conteaza daca intrecatorul e acelasi la fiecare scanare (bug-ul vazut de Alex pe Huawei:
+     * cu doua gateway-uri care isi luau randul pe primul loc, seria se reseta mereu si telefonul ramanea pe −58 dBm).
+     */
     private var streak = 0
 
     val gateways: List<GatewayState> get() = gws.values.toList()
@@ -111,8 +118,15 @@ class GatewaySelector {
             best === cur -> {
                 streak = 0; why = "raman pe ${cur.label()}"; cur
             }
+            best.score >= cur.score + SWITCH_NOW_DB -> {
+                why = "trec imediat de pe ${cur.label()} pe ${best.label()} (+%.1f dB >= %.0f dB)"
+                    .format(best.score - cur.score, SWITCH_NOW_DB)
+                streak = 0
+                best
+            }
             best.score >= cur.score + HYST_DB -> {
-                if (best.address == streakAddress) streak++ else { streakAddress = best.address; streak = 1 }
+                // seria nu cere acelasi castigator: tinta e cel mai bun din scanarea curenta
+                streak++
                 val d = best.score - cur.score
                 if (streak >= HYST_SCANS) {
                     why = "trec de pe ${cur.label()} pe ${best.label()} (+%.1f dB, %d scanari la rand)".format(d, streak)

@@ -105,6 +105,48 @@ class GatewaySelectorTest {
     }
 
     @Test
+    fun histerezis_castigatorulSeSchimbaIntreScanari_totSchimba() {
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -70)
+        s.onSuccess("A")
+        // scanarea 1: B il depaseste pe A cu 6 dB
+        assertEquals("A", s.scan(40_000, "A" to -70, "B" to -64, "C" to -73)!!.target.address)
+        // scanarea 2: acum C e cel mai bun (+7), B doar +3 -> A a fost depasit 2 scanari la rand -> trec pe C
+        val sel = s.scan(70_000, "A" to -70, "B" to -67, "C" to -63)!!
+        assertEquals("C", sel.target.address)
+        assertTrue(sel.log.contains("trec de pe"))
+    }
+
+    @Test
+    fun histerezis_cazulDePeHuawei_douaGatewayuriIsiIauRandul() {
+        // Alex: telefonul ramanea pe −58 cu doua gateway-uri la −45 care alternau pe primul loc
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -58)
+        s.onSuccess("A")
+        assertEquals("A", s.scan(40_000, "A" to -58, "B" to -45, "C" to -47)!!.target.address)
+        assertEquals("C", s.scan(70_000, "A" to -58, "B" to -47, "C" to -45)!!.target.address)
+    }
+
+    @Test
+    fun histerezis_peste15dB_schimbImediat() {
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -70)
+        s.onSuccess("A")
+        val sel = s.scan(40_000, "A" to -70, "B" to -54)!!       // +16 dB, prima scanare
+        assertEquals("B", sel.target.address)
+        assertTrue(sel.log.contains("trec imediat"))
+    }
+
+    @Test
+    fun histerezis_sub15dB_asteaptaADouaScanare() {
+        val s = GatewaySelector()
+        s.scan(10_000, "A" to -70)
+        s.onSuccess("A")
+        assertEquals("A", s.scan(40_000, "A" to -70, "B" to -56)!!.target.address)   // +14 dB: 1/2
+        assertEquals("B", s.scan(70_000, "A" to -70, "B" to -56)!!.target.address)   // 2/2
+    }
+
+    @Test
     fun gatewayCurentDisparut_schimbImediat() {
         val s = GatewaySelector()
         s.scan(10_000, "A" to -60, "B" to -80)
