@@ -134,6 +134,24 @@ class MemberMapperTest {
     }
 
     @Test
+    fun pozitiaMea_areAceeasiPrecizieCaBlobul() {
+        for (age in listOf(0L, 30_000L, 31_000L, 70_000L, 300_000L, 300_001L)) {
+            for (gps in listOf(5, null)) {
+                val me = StalePosition.myPosition(44.4268, 26.1025, gps, age)
+                assertEquals("varsta $age, gps $gps", StalePosition.blobAccuracy(gps, age), me.accuracyM)
+                // si pe fir: ce citesc prietenii din blob = cercul meu
+                val wire = LocationBlob(1, me.lat, me.lon, 1L, me.accuracyM).encode()
+                assertEquals(me.accuracyM, LocationBlob.decode(wire)!!.accuracyM)
+            }
+        }
+        // incertitudinea fata de un prieten creste odata cu cercul meu
+        val fresh = MemberMapper.toMember(fix(5), StalePosition.myPosition(44.4268, 26.1025, 8, 0), 0, null, haversine)
+        val stale = MemberMapper.toMember(fix(5), StalePosition.myPosition(44.4268, 26.1025, 8, 60_000), 0, null, haversine)
+        assertEquals(13, fresh.uncertaintyM)
+        assertEquals(13 + 84, stale.uncertaintyM)
+    }
+
+    @Test
     fun precizia_caInAplicatiaDeTest() {
         assertEquals(5, accuracyMeters(true, 4.2f))
         assertEquals(5, accuracyMeters(true, 5.0f))

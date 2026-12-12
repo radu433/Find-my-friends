@@ -137,6 +137,7 @@ class RealFriendsRepository(
     private val nextTryRunnable = Runnable { attempt() }
     private val tick = object : Runnable {
         override fun run() {
+            publishPosition()                          // cercul meu creste cat timp GPS-ul nu da pozitii noi
             if (fixes.isNotEmpty()) publishMembers()   // vechimea afisata creste in fiecare secunda
             publishStatus()
             ui.postDelayed(this, 1_000)
@@ -275,11 +276,12 @@ class RealFriendsRepository(
         val l = myLoc
         // Fara locatie trimitem blob gol (0x01 accepta 0–48 B): primim prietenii fara sa publicam o pozitie falsa.
         val blob = if (l == null) ByteArray(0) else {
-            // timestamp = ora pozitiei, nu ora trimiterii; vechimea din ceasul monoton (nu din ceasul telefonului)
-            val ageMs = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
-            val acc = StalePosition.blobAccuracy(accuracyMeters(l.hasAccuracy(), l.accuracy), ageMs)
-            if (ageMs > StalePosition.FRESH_MS) log("pozitie veche de ${ageMs / 1000} s: precizie ${acc ?: "necunoscuta"}")
-            c.seal(LocationBlob(mid, l.latitude, l.longitude, l.time / 1000, acc).encode(), key.gid, mid)
+            // timestamp = ora pozitiei, nu ora trimiterii; precizia = cea din myPosition (aceeasi functie, acelasi moment)
+            val pos = positionNow(l)
+            _myPosition.value = pos
+            val ageMs = locationAgeMs(l)
+            if (ageMs > StalePosition.FRESH_MS) log("pozitie veche de ${ageMs / 1000} s: precizie ${pos.accuracyM ?: "necunoscuta"}")
+            c.seal(LocationBlob(mid, l.latitude, l.longitude, l.time / 1000, pos.accuracyM).encode(), key.gid, mid)
         }
         request = Requests.encodeLoc(key.gid, mid, blob)
         return true
@@ -422,8 +424,22 @@ class RealFriendsRepository(
 
     private fun setLocation(l: Location) {
         myLoc = l
-        _myPosition.value = MyPosition(l.latitude, l.longitude, accuracyMeters(l.hasAccuracy(), l.accuracy))
+        publishPosition()
         publishMembers()
+    }
+
+    /** Vechimea pozitiei din ceasul monoton (nu din ceasul telefonului sau ora GPS). */
+    private fun locationAgeMs(l: Location): Long =
+        (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+
+    /** Pozitia mea cu precizia marita cu vechimea: aceeasi valoare ca in blob-ul trimis. */
+    private fun positionNow(l: Location): MyPosition =
+        StalePosition.myPosition(l.latitude, l.longitude, accuracyMeters(l.hasAccuracy(), l.accuracy), locationAgeMs(l))
+
+    /** StateFlow emite doar la schimbare: cat timp pozitia e proaspata, nu se recompune nimic. */
+    private fun publishPosition() {
+        val l = myLoc ?: return
+        _myPosition.value = positionNow(l)
     }
 
     // -----------------------------------------------------------------------

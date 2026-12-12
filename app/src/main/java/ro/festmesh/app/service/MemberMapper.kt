@@ -93,6 +93,13 @@ object StalePosition {
         val grown = gpsAccuracyM.toLong() + (WALK_DM_PER_S * age + 9_999) / 10_000
         return grown.coerceAtMost(LocationBlob.ACC_MAX.toLong()).toInt()
     }
+
+    /**
+     * Pozitia mea pentru UI, cu ACEEASI precizie ca in blob-ul trimis: cercul meu de pe harta
+     * e la fel cu ce vad prietenii despre mine.
+     */
+    fun myPosition(lat: Double, lon: Double, gpsAccuracyM: Int?, ageMs: Long): MyPosition =
+        MyPosition(lat, lon, blobAccuracy(gpsAccuracyM, ageMs))
 }
 
 /**
