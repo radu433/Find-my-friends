@@ -80,8 +80,31 @@ class FocusState {
     }
 
     /** Gateway-ul a raspuns la 0x02. */
-    fun onFocusDelivered() {
+    fun onFocusDelivered(nowMs: Long) {
         pendingFocusMid = null
+        lastFocusSentAt = nowMs
+    }
+
+    private var lastFocusSentAt = 0L
+
+    /**
+     * Starea FOCUS sta pe casa grupului: daca se muta casa (placa scoasa/repusa), prietenul nu mai stie ca il urmaresc
+     * si revine la 30 s (testul pe placi, 12.12). Retrimit 0x02 doar daca vechimea lui ramane > 15 s si cel mult
+     * o data la 30 s: 0x02 nu-mi salveaza locatia, deci nu-l trimit la fiecare ciclu.
+     * [friendAgeSec] null = nu-l am deloc pe ecran (tot motiv de retrimitere).
+     */
+    fun shouldResend(nowMs: Long, friendAgeSec: Int?): Boolean =
+        isMyFocusActive(nowMs) && myFocusMid != null && pendingFocusMid == null &&
+            (friendAgeSec == null || friendAgeSec > FOCUS_STALE_SEC) &&
+            nowMs - lastFocusSentAt >= FOCUS_RESEND_MIN_MS
+
+    fun resend() {
+        pendingFocusMid = myFocusMid
+    }
+
+    companion object {
+        const val FOCUS_STALE_SEC = 15
+        const val FOCUS_RESEND_MIN_MS = 30_000L
     }
 
     fun isWatched(nowMs: Long): Boolean = focusSec > 0 && nowMs < focusSecAt + focusSec * 1000L

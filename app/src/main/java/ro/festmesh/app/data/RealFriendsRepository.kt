@@ -323,6 +323,13 @@ class RealFriendsRepository(
     private fun buildRequest(): Boolean {
         val key = group ?: return false
         val c = cipher ?: return false
+        val t = now
+        val focused = focusState.focusedMid(t)
+        val focusedAge = focused?.let { book.ageSec(it, t) }
+        if (focusState.shouldResend(t, focusedAge)) {
+            focusState.resend()
+            log("FOCUS activ, dar %08X are ${focusedAge?.let { "$it s" } ?: "vechime necunoscuta"}: retrimit 0x02".format(focused))
+        }
         val friend = focusState.pendingFocusMid
         if (friend != null) {
             request = Requests.encodeFocus(key.gid, mid, friend)
@@ -406,7 +413,7 @@ class RealFriendsRepository(
     private fun onSuccess(g: GatewayState, r: ExchangeResult.Members) {
         val t = now
         if (selector.onSuccess(g.address)) log("gateway curent: ${g.label()}")
-        if (requestIsFocus) focusState.onFocusDelivered()
+        if (requestIsFocus) focusState.onFocusDelivered(t)
         val wasWatched = focusState.isWatched(t)
         focusState.onResponse(r.focusSec, t)
         if (r.focusSec > 0 && !wasWatched) log("cineva ma urmareste: focus ${r.focusSec} s, trec pe 4 s")

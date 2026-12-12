@@ -87,11 +87,38 @@ class CycleRulesTest {
         assertEquals(0x11223344, f.pendingFocusMid)
         assertTrue(f.isActive(10_000 + 119_000))
         assertEquals(0x11223344, f.focusedMid(10_000 + 60_000))
-        f.onFocusDelivered()
+        f.onFocusDelivered(14_000)
         assertNull(f.pendingFocusMid)
         assertEquals(0x11223344, f.focusedMid(10_000 + 60_000))   // tot marcat ca urmarit
         assertNull(f.focusedMid(10_000 + 120_000))
         assertFalse(f.isActive(10_000 + 120_000))
+    }
+
+    @Test
+    fun focus_retrimis_doarDacaPrietenulRamaneVechi_siMaxOData_la30s() {
+        val f = FocusState()
+        f.requestFocus(7, 0)
+        assertFalse("inca netrimis: nu retrimit", f.shouldResend(1_000, 40))
+        f.onFocusDelivered(2_000)
+        assertFalse("prietenul proaspat", f.shouldResend(40_000, 6))
+        assertFalse("vechi, dar < 30 s de la ultimul 0x02", f.shouldResend(20_000, 25))
+        assertTrue("vechi > 15 s si >= 30 s de la ultimul 0x02", f.shouldResend(32_000, 25))
+        assertTrue("prietenul lipseste de pe ecran", f.shouldResend(32_000, null))
+        assertFalse("exact 15 s inca nu e vechi", f.shouldResend(32_000, 15))
+        f.resend()
+        assertEquals(7, f.pendingFocusMid)
+        assertFalse("deja in asteptare: nu dublez", f.shouldResend(33_000, 25))
+        f.onFocusDelivered(34_000)
+        assertFalse(f.shouldResend(50_000, 25))                   // < 30 s de la retrimitere
+        assertTrue(f.shouldResend(64_000, 25))
+        assertFalse("focusul meu a expirat (2 min)", f.shouldResend(120_000, 25))
+    }
+
+    @Test
+    fun focus_faraFocusulMeu_nuSeRetrimite() {
+        val f = FocusState()
+        f.onResponse(120, 0)                                       // doar cineva ma urmareste pe mine
+        assertFalse(f.shouldResend(60_000, 50))
     }
 
     // ---- limita de scanari ----
