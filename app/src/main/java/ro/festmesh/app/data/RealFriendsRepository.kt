@@ -1,0 +1,444 @@
+package ro.festmesh.app.data
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import ro.festmesh.app.ble.ExchangeResult
+import ro.festmesh.app.ble.GatewayScanner
+import ro.festmesh.app.ble.NusExchange
+import ro.festmesh.app.crypto.BlobCipher
+import ro.festmesh.app.crypto.GroupKey
+import ro.festmesh.app.crypto.IdentityStore
+import ro.festmesh.app.crypto.getOrCreateMid
+import ro.festmesh.app.protocol.GatewayAdvert
+import ro.festmesh.app.protocol.LocationBlob
+import ro.festmesh.app.protocol.Requests
+import ro.festmesh.app.service.CycleRules
+import ro.festmesh.app.service.DistanceFn
+import ro.festmesh.app.service.FocusState
+import ro.festmesh.app.service.FriendFix
+import ro.festmesh.app.service.GatewaySelector
+import ro.festmesh.app.service.GatewayState
+import ro.festmesh.app.service.MemberMapper
+import ro.festmesh.app.service.accuracyMeters
+
+/**
+ * Repository-ul real (R4, etapa A): ciclul complet cat aplicatia e deschisa, portat din MainActivity (android-test).
+ *
+ * Ciclu: scanare 2 s -> scor + histerezis (GatewaySelector) -> conectare NUS (NusExchange) ->
+ * 0x01 LOC cu LocationBlob 18 B criptat (46 B) sau 0x02 FOCUS -> parti 0x81 -> BlobCipher.open -> Member.
+ * Urmatorul ciclu dupa 30 s (±10%), sau dupa 4 s in mod focus. Totul pe firul principal.
+ * Log: `adb logcat -s FestMesh`.
+ */
+@SuppressLint("MissingPermission")
+class RealFriendsRepository(
+    context: Context,
+    scope: CoroutineScope,
+    private val groupStore: GroupStore,
+    identityStore: IdentityStore,
+    private val intervalMs: Long = CycleRules.DEFAULT_INTERVAL_MS,
+    autoStart: Boolean = true,
+) : FriendsRepository {
+
+    companion object {
+        const val TAG = "FestMesh"
+
+        /**
+         * Permisiunile de cerut la rulare (ecranul de permisiuni A2). Pe Android 12+ FINE se cere impreuna cu COARSE;
+         * fara neverForLocation pe BLUETOOTH_SCAN, scanarea BLE cere si locatia precisa.
+         */
+        fun requiredPermissions(): Array<String> =
+            if (Build.VERSION.SDK_INT >= 31) arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) else arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            )
+
+        private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+    }
+
+    private val app = context.applicationContext
+    private val ui = Handler(Looper.getMainLooper())
+    private val btAdapter: BluetoothAdapter? =
+        (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+    private val locationManager = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private val mid: Int = getOrCreateMid(identityStore)
+
+    private val selector = GatewaySelector()
+    private val focusState = FocusState()
+    private val devices = HashMap<String, BluetoothDevice>()
+    private val scanner = GatewayScanner(app, ::onAdvert, ::log)
+
+    private val _members = MutableStateFlow<List<Member>>(emptyList())
+    private val _status = MutableStateFlow(
+        LinkStatus(running = false, gateway = null, lastOkAgoSec = null, lastError = null, focusActive = false))
+    private val _myPosition = MutableStateFlow<MyPosition?>(null)
+
+    override val members: StateFlow<List<Member>> = _members.asStateFlow()
+    override val status: StateFlow<LinkStatus> = _status.asStateFlow()
+    override val myPosition: StateFlow<MyPosition?> = _myPosition.asStateFlow()
+
+    // ciclul
+    private var running = false
+    private var scanning = false
+    private var exchange: NusExchange? = null
+    private var ranked: List<GatewayState> = emptyList()
+    private var tryIndex = 0
+    private var request = ByteArray(0)
+    private var requestIsFocus = false
+    private var cycleStart = 0L
+
+    // grupul si datele
+    private var group: GroupKey? = null
+    private var cipher: BlobCipher? = null
+    private var fixes: List<FriendFix> = emptyList()
+    private var fixesAt = 0L
+    private var lastOkAt: Long? = null
+    private var lastError: String? = null
+    private var myLoc: Location? = null
+    private var locationOn = false
+
+    // statistici pentru log
+    private var stCycles = 0
+    private var stOk = 0
+
+    private val now: Long get() = System.currentTimeMillis()
+    private val distanceFn: DistanceFn = { lat1, lon1, lat2, lon2 ->
+        FloatArray(1).also { Location.distanceBetween(lat1, lon1, lat2, lon2, it) }[0]
+    }
+
+    private val cycleRunnable = Runnable { startCycle() }
+    private val afterScanRunnable = Runnable { afterScan() }
+    private val nextTryRunnable = Runnable { attempt() }
+    private val tick = object : Runnable {
+        override fun run() {
+            if (fixes.isNotEmpty()) publishMembers()   // vechimea afisata creste in fiecare secunda
+            publishStatus()
+            ui.postDelayed(this, 1_000)
+        }
+    }
+
+    init {
+        // viewModelScope anulat (ViewModel distrus) -> oprim tot: scanare, conexiune, locatie
+        scope.coroutineContext[Job]?.invokeOnCompletion { ui.post { stop(); ui.removeCallbacks(tick) } }
+        ui.post(tick)
+        if (autoStart) ui.post { start() }
+    }
+
+    // -----------------------------------------------------------------------
+    // FriendsRepository
+
+    override fun start() {
+        if (running) return
+        running = true
+        log("start: mid=%08X".format(mid))
+        startLocation()
+        publishStatus()
+        startCycle()
+    }
+
+    override fun stop() {
+        if (!running) return
+        running = false
+        ui.removeCallbacks(cycleRunnable)
+        ui.removeCallbacks(afterScanRunnable)
+        ui.removeCallbacks(nextTryRunnable)
+        exchange?.cancel()
+        exchange = null
+        scanner.stop()
+        scanning = false
+        stopLocation()
+        log("stop")
+        publishStatus()
+    }
+
+    override fun focus(mid: Int) {
+        focusState.requestFocus(mid, now)
+        log("FOCUS pe %08X pentru 2 min".format(mid))
+        publishMembers()
+        publishStatus()
+        // ca butonul FOCUS din aplicatia de test: ciclu imediat daca nu e unul in curs
+        if (running && exchange == null && !scanning) {
+            ui.removeCallbacks(cycleRunnable)
+            startCycle()
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Ciclul
+
+    private fun startCycle() {
+        if (!running || exchange != null || scanning) return
+        val problem = checkPrerequisites()
+        if (problem != null) {
+            setError(problem)
+            schedule(CycleRules.RETRY_SOON_MS)
+            return
+        }
+        cycleStart = now
+        stCycles++
+        if (!scanner.start(cycleStart)) {
+            val wait = scanner.limiter.msUntilSlot(cycleStart)
+            if (wait > 0) {
+                log("limita Android: max 5 porniri de scanare in 30 s, astept ${wait / 1000 + 1} s")
+                schedule(wait)
+            } else {
+                setError("scanarea BLE nu a pornit")
+                schedule(CycleRules.RETRY_SOON_MS)
+            }
+            return
+        }
+        scanning = true
+        // in focus scanarea poate rula deja de mai mult de 2 s: atunci nu mai asteptam
+        ui.postDelayed(afterScanRunnable, maxOf(0L, scanner.startedAtMs + GatewaySelector.SCAN_MS - now))
+        publishStatus()
+    }
+
+    /** null = totul e gata pentru un ciclu; altfel textul pentru LinkStatus.lastError. */
+    private fun checkPrerequisites(): String? {
+        val mustHave = requiredPermissions().filter { it != Manifest.permission.ACCESS_COARSE_LOCATION }
+        val missing = mustHave.filter { app.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) return "lipsesc permisiunile: " + missing.joinToString { it.substringAfterLast('.') }
+        if (btAdapter?.isEnabled != true) {
+            // Bluetooth oprit in timpul scanarii nu da niciun callback: fara stop(), scanerul ar crede ca inca scaneaza
+            scanner.stop()
+            return "Bluetooth-ul e oprit"
+        }
+        val key = groupStore.load() ?: return "niciun grup: creeaza unul sau scaneaza un cod QR"
+        if (group?.gid?.contentEquals(key.gid) != true) {
+            group = key
+            cipher = BlobCipher(key)
+            fixes = emptyList()
+            publishMembers()
+            log("grup: ${key.name ?: "fara nume"}, gid ${hex(key.gid)}")
+        }
+        if (!locationOn) startLocation()   // permisiunea sau GPS-ul au venit intre timp
+        return null
+    }
+
+    private fun afterScan() {
+        scanning = false
+        if (!running) return
+        val t = now
+        // Android ignora a 6-a pornire de scanare in 30 s: in focus si aproape de limita scanarea ramane pornita
+        if (scanner.limiter.shouldStopAfterScan(t, focusState.isActive(t))) scanner.stop()
+        val sel = selector.evaluate(t)
+        if (sel == null) {
+            log("niciun gateway la scanare, reincerc in ${CycleRules.RETRY_SOON_MS / 1000} s")
+            setError("niciun gateway in raza")
+            schedule(CycleRules.RETRY_SOON_MS)
+            return
+        }
+        log(sel.log)
+        ranked = sel.ranked
+        tryIndex = 0
+        if (!buildRequest()) { schedule(CycleRules.RETRY_SOON_MS); return }
+        attempt()
+    }
+
+    private fun buildRequest(): Boolean {
+        val key = group ?: return false
+        val c = cipher ?: return false
+        val friend = focusState.pendingFocusMid
+        if (friend != null) {
+            request = Requests.encodeFocus(key.gid, mid, friend)
+            requestIsFocus = true
+            return true
+        }
+        requestIsFocus = false
+        val l = myLoc
+        // Fara locatie trimitem blob gol (0x01 accepta 0–48 B): primim prietenii fara sa publicam o pozitie falsa.
+        val blob = if (l == null) ByteArray(0) else c.seal(
+            LocationBlob(mid, l.latitude, l.longitude, now / 1000, accuracyMeters(l.hasAccuracy(), l.accuracy)).encode(),
+            key.gid, mid,
+        )
+        request = Requests.encodeLoc(key.gid, mid, blob)
+        return true
+    }
+
+    private fun attempt() {
+        if (!running) return
+        if (!CycleRules.canTry(tryIndex, ranked.size)) {
+            log("!!! toate incercarile din acest ciclu au esuat")
+            setError("niciun gateway n-a raspuns")
+            finishCycle(CycleRules.delayAfterAllTriesFailedMs(intervalMs))
+            return
+        }
+        val g = ranked[tryIndex]
+        val dev = devices[g.address]
+        if (dev == null) { tryIndex++; attempt(); return }
+        log("> ${if (requestIsFocus) "FOCUS" else "LOC"} ${request.size} B pe ${g.label()}")
+        val ex = NusExchange(app, dev, request, ::log) { r -> onExchangeDone(g, r) }
+        exchange = ex   // inainte de begin(): begin poate termina sincron (ex. lipsa permisiunii)
+        ex.begin()
+        publishStatus()
+    }
+
+    private fun onExchangeDone(g: GatewayState, r: ExchangeResult) {
+        exchange = null
+        if (!running) return
+        when (r) {
+            is ExchangeResult.Members -> onSuccess(g, r)
+            is ExchangeResult.GatewayError -> {
+                val e = r.error
+                log("!!! ${g.label()}: eroare 0x82 cod ${e.code}: ${e.text}")
+                when (CycleRules.onGatewayError(e.code)) {
+                    // 4 = gateway ocupat: alt gateway, fara histerezis
+                    CycleRules.OnError.TRY_OTHER_GATEWAY -> { selector.onAttemptFailed(g.address); nextTry() }
+                    // 1/2/3: nu se rezolva schimband gateway-ul
+                    CycleRules.OnError.END_CYCLE -> { setError(e.text); finishCycle() }
+                }
+            }
+            is ExchangeResult.Failed -> {
+                log("!!! ${g.label()}: ${r.reason}")
+                selector.onAttemptFailed(g.address)
+                nextTry()
+            }
+        }
+    }
+
+    private fun nextTry() {
+        tryIndex++
+        if (CycleRules.canTry(tryIndex, ranked.size)) log("incerc imediat urmatorul: ${ranked[tryIndex].label()}")
+        ui.postDelayed(nextTryRunnable, CycleRules.NEXT_TRY_MS)
+    }
+
+    private fun onSuccess(g: GatewayState, r: ExchangeResult.Members) {
+        val t = now
+        if (selector.onSuccess(g.address)) log("gateway curent: ${g.label()}")
+        if (requestIsFocus) focusState.onFocusDelivered()
+        val wasWatched = focusState.isWatched(t)
+        focusState.onResponse(r.focusSec, t)
+        if (r.focusSec > 0 && !wasWatched) log("cineva ma urmareste: focus ${r.focusSec} s, trec pe 4 s")
+
+        val key = group
+        val c = cipher
+        if (key != null && c != null) {
+            val d = MemberMapper.decode(r.entries) { blob, m -> c.open(blob, key.gid, m) }
+            if (d.dropped > 0) log("ignorate: ${d.notDecrypted} nedecriptate, ${d.withoutLocation} fara locatie, " +
+                "${d.badFormat} cu format gresit (din ${r.entries.size})")
+            fixes = d.fixes
+            fixesAt = t
+        }
+        lastOkAt = t
+        lastError = null
+        stOk++
+        log("OK ${g.label()}: ${fixes.size} prieteni, focusSec=${r.focusSec}, ${t - cycleStart} ms total " +
+            "(${r.exchangeMs} ms conectare+schimb); cicluri $stOk/$stCycles")
+        publishMembers()
+        finishCycle()
+    }
+
+    private fun finishCycle(delay: Long? = null) {
+        if (!running) return
+        selector.endCycle()
+        val t = now
+        val d = delay ?: CycleRules.nextDelayMs(focusState.isActive(t), intervalMs, Math.random())
+        if (scanner.limiter.shouldStopWhileWaiting(t, d)) scanner.stop()
+        schedule(d)
+    }
+
+    private fun schedule(delayMs: Long) {
+        ui.removeCallbacks(cycleRunnable)
+        if (!running) return
+        ui.postDelayed(cycleRunnable, delayMs)
+        publishStatus()
+    }
+
+    private fun onAdvert(device: BluetoothDevice, advert: GatewayAdvert, rssi: Int, name: String?) {
+        devices[device.address] = device
+        selector.onAdvert(device.address, advert.id, advert.txPowerDbm, advert.load, rssi, now, name)
+    }
+
+    // -----------------------------------------------------------------------
+    // Locatia (ca in aplicatia de test: GPS + retea la 2 s, GPS are prioritate)
+
+    // implementat complet: pe Android < 11 metodele astea nu au implementare implicita
+    private val locListener = object : LocationListener {
+        override fun onLocationChanged(l: Location) {
+            val old = myLoc
+            if (old == null || l.provider == LocationManager.GPS_PROVIDER ||
+                old.provider != LocationManager.GPS_PROVIDER || now - old.time > 10_000) setLocation(l)
+        }
+        @Deprecated("API < 29") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+        override fun onProviderEnabled(p: String) {}
+        override fun onProviderDisabled(p: String) {}
+    }
+
+    private fun startLocation() {
+        if (locationOn) return
+        if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            try {
+                if (!locationManager.isProviderEnabled(p)) continue
+                locationManager.requestLocationUpdates(p, 2_000L, 0f, locListener, Looper.getMainLooper())
+                locationOn = true
+                if (myLoc == null) locationManager.getLastKnownLocation(p)?.let { setLocation(it) }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun stopLocation() {
+        try { locationManager.removeUpdates(locListener) } catch (_: Exception) {}
+        locationOn = false
+    }
+
+    private fun setLocation(l: Location) {
+        myLoc = l
+        _myPosition.value = MyPosition(l.latitude, l.longitude, accuracyMeters(l.hasAccuracy(), l.accuracy))
+        publishMembers()
+    }
+
+    // -----------------------------------------------------------------------
+    // Starea pentru UI
+
+    private fun publishMembers() {
+        val t = now
+        val elapsed = ((t - fixesAt) / 1000).toInt()
+        val focused = focusState.focusedMid(t)
+        val me = _myPosition.value
+        _members.value = fixes.map { MemberMapper.toMember(it, me, elapsed, focused, distanceFn) }
+    }
+
+    private fun publishStatus() {
+        val t = now
+        _status.value = LinkStatus(
+            running = running,
+            gateway = if (running) selector.current?.label() else null,
+            lastOkAgoSec = lastOkAt?.let { ((t - it) / 1000).toInt() },
+            lastError = lastError,
+            focusActive = focusState.isActive(t),
+        )
+    }
+
+    private fun setError(msg: String) {
+        if (msg != lastError) log("!!! $msg")
+        lastError = msg
+        publishStatus()
+    }
+
+    private fun log(msg: String) {
+        Log.i(TAG, msg)
+    }
+}
