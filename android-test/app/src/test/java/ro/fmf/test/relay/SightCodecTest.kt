@@ -2,6 +2,7 @@ package ro.fmf.test.relay
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -84,5 +85,24 @@ class SightCodecTest {
     @Test fun gidDinCheie() {
         // SHA-256("abc") incepe cu BA7816BF8F01CFEA
         assertArrayEquals(unhex("BA7816BF8F01CFEA"), RelayProtocol.gidFromGroupKey("abc"))
+    }
+
+    @Test fun gidDinQrEsteHashPeOctetiiCheii() {
+        // ca GroupKey.gid din aplicatia finala: SHA-256 pe cei 32 B decodati, nu pe textul QR
+        val key = ByteArray(32) { it.toByte() }
+        val b64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)
+        val expected = java.security.MessageDigest.getInstance("SHA-256").digest(key).copyOf(8)
+        assertArrayEquals(expected, RelayProtocol.gidFromGroupKey("festmesh:g1:$b64"))
+        assertArrayEquals(expected, RelayProtocol.gidFromGroupKey("  festmesh:g1:$b64:Prietenii%20mei \n"))
+        val textHash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("festmesh:g1:$b64".toByteArray()).copyOf(8)
+        assertFalse(expected.contentEquals(textHash))
+    }
+
+    @Test fun qrInvalidCadePeHashulTextului() {
+        assertNull(RelayProtocol.qrKeyBytes("festmesh:g1:prea-scurt"))
+        assertNull(RelayProtocol.qrKeyBytes("festmesh:g1:!!!"))
+        assertNull(RelayProtocol.qrKeyBytes("prieteni-test"))
+        assertArrayEquals(unhex("BA7816BF8F01CFEA"), RelayProtocol.gidFromGroupKey(" abc "))
     }
 }

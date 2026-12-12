@@ -7,6 +7,7 @@ package ro.fmf.test.relay
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.Base64
 
 object RelayProtocol {
     /** ID companie de test; Android il scrie singur in fata datelor (FF FF). */
@@ -33,9 +34,30 @@ object RelayProtocol {
     const val MAX_BLOB = 48
     const val MAX_AGE_SEC = 0xFFFF
 
-    /** gid = primii 8 B din SHA-256 al cheii de grup din QR (la fel ca in MainActivity). */
-    fun gidFromGroupKey(key: String): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(key.trim().toByteArray(Charsets.UTF_8)).copyOf(GID_LEN)
+    const val QR_PREFIX = "festmesh:g1:"
+    const val KEY_LEN = 32
+
+    /**
+     * gid = primii 8 B din SHA-256 al cheii de grup, la fel ca GroupKey.gid din aplicatia finala:
+     * - textul QR `festmesh:g1:<cheie base64url>[:nume]` -> SHA-256 pe cei 32 B DECODATI (ca GroupKey.gid);
+     * - orice alt text (cheile de test, ex. "prieteni-test") -> SHA-256 pe text, ca in MainActivity.
+     * Inainte se facea mereu SHA-256 pe text: pentru o cheie din QR ieseau alt gid si alta casa a grupului
+     * decat in aplicatia finala, iar observatiile prin releu nu ajungeau la prieteni.
+     * In aplicatia finala (R4) functia asta NU se foloseste: gid-ul se ia direct din GroupKey.gid.
+     */
+    fun gidFromGroupKey(key: String): ByteArray {
+        val t = key.trim()
+        val raw = qrKeyBytes(t) ?: t.toByteArray(Charsets.UTF_8)
+        return MessageDigest.getInstance("SHA-256").digest(raw).copyOf(GID_LEN)
+    }
+
+    /** Cei 32 B ai cheii dintr-un text QR `festmesh:g1:...`; null daca textul nu e un QR valid. */
+    fun qrKeyBytes(text: String): ByteArray? {
+        if (!text.startsWith(QR_PREFIX)) return null
+        val k = text.substring(QR_PREFIX.length).substringBefore(':')
+        val b = try { Base64.getUrlDecoder().decode(k) } catch (_: IllegalArgumentException) { return null }
+        return b.takeIf { it.size == KEY_LEN }
+    }
 
     fun hex(b: ByteArray) = b.joinToString("") { "%02X".format(it) }
 }

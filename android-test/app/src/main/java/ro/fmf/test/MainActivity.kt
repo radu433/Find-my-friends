@@ -34,7 +34,6 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.*
@@ -246,7 +245,8 @@ class MainActivity : Activity() {
 
     private fun updateGid() {
         val key = groupEt.text.toString().trim()
-        gid = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).copyOf(8)
+        // acelasi calcul ca releele si ca GroupKey.gid (text QR -> hash pe cei 32 B decodati)
+        gid = ro.fmf.test.relay.RelayProtocol.gidFromGroupKey(key)
         idTv.text = "eu (mid): ${midHex(mid)}   gid: ${hex(gid)}"
     }
 
