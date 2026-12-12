@@ -27,15 +27,18 @@
     <string name="focus_active">FOCUS activ</string>
     <string name="focus_active_description">FOCUS activ pentru %1$s</string>
     <string name="group_title">Grupul tău</string>
-    <string name="group_start_description">Creează un grup de test sau scanează invitația unui prieten.</string>
+    <string name="group_start_description">Creează un grup sau scanează invitația unui prieten.</string>
+    <string name="group_name_optional">Numele noului grup (opțional)</string>
+    <string name="group_current_name">Grup curent: %1$s</string>
     <string name="group_create">Creează grup</string>
     <string name="group_join">Intră în grup</string>
     <string name="group_skip">Deschide lista demo</string>
     <string name="group_invite_title">Invitație de grup</string>
-    <string name="group_invite_description">Arată codul QR unui prieten ca să intre în grupul de test.</string>
-    <string name="group_invite_qr">Cod QR pentru invitația de test</string>
+    <string name="group_invite_description">Arată codul QR prietenilor pe care vrei să îi inviți în grup.</string>
+    <string name="group_invite_qr">Cod QR pentru invitația de grup</string>
+    <string name="group_show_invitation">Arată invitația grupului</string>
     <string name="group_open_friends">Vezi prietenii</string>
     <string name="group_back">Înapoi la opțiunile de grup</string>
     <string name="group_scan_prompt">Încadrează codul QR al invitației FestMesh</string>
-    <string name="group_invalid_invite">Codul QR nu este o invitație FestMesh de test. Scanează codul afișat în aplicație.</string>
+    <string name="group_invalid_invite">Invitație FestMesh invalidă. Scanează codul QR afișat de un prieten în FestMesh.</string>
 </resources>
