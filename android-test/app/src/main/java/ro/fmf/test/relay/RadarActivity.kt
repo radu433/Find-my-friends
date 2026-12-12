@@ -9,6 +9,7 @@ package ro.fmf.test.relay
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
@@ -51,7 +52,12 @@ class RadarActivity : Activity() {
     private var tone: ToneGenerator? = null
     private var vibrator: Vibrator? = null
 
+    /** Momentele in care am pornit scanarea (limita Android: max 5 porniri in 30 s, a 6-a e ignorata in tacere). */
+    private val scanStarts = ArrayDeque<Long>()
+    private var btAdapter: BluetoothAdapter? = null
+
     private lateinit var startBtn: Button
+    private lateinit var statusTv: TextView
     private lateinit var soundCb: CheckBox
     private lateinit var listBox: LinearLayout
     private lateinit var targetTv: TextView
@@ -69,7 +75,9 @@ class RadarActivity : Activity() {
             prefs.edit().putInt("mid", mid).apply()
         }
         gid = RelayProtocol.gidFromGroupKey(prefs.getString("group", "prieteni-test") ?: "prieteni-test")
-        relay = Relay(this)
+        // erorile asincrone ale semnalului (onStartFailure) ajung pe ecran
+        relay = Relay(this) { msg -> ui.post { status(msg) } }
+        btAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         vibrator = getSystemService(Vibrator::class.java)
         try { tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80) } catch (_: Exception) {}
         buildUi()
@@ -116,6 +124,8 @@ class RadarActivity : Activity() {
             addView(startBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(soundCb, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         })
+        statusTv = TextView(this).apply { textSize = 12f; setTextColor(Color.rgb(180, 0, 0)) }
+        root.addView(statusTv)
         root.addView(TextView(this).apply {
             text = "eu: mid %08X (grupul din aplicatia de test)\nApasa pe un telefon ca sa-l urmaresti:".format(mid)
             textSize = 12f })
@@ -141,8 +151,13 @@ class RadarActivity : Activity() {
     private val scanCb = object : ScanCallback() {
         override fun onScanResult(type: Int, r: ScanResult) = handle(r)
         override fun onBatchScanResults(rs: MutableList<ScanResult>) { rs.forEach { handle(it) } }
-        override fun onScanFailed(code: Int) { ui.post { targetTv.text = "scanare esuata: cod $code" } }
+        override fun onScanFailed(code: Int) {
+            ui.post { stop(); status("scanare esuata (cod $code); radarul s-a oprit, apasa START") }
+        }
     }
+
+    /** Mesaj de stare sub butoane (targetTv e rescris de refresh la 300 ms, deci nu e bun pentru erori). */
+    private fun status(msg: String) { statusTv.text = msg }
 
     private fun handle(r: ScanResult) {
         val md = r.scanRecord?.getManufacturerSpecificData(RelayProtocol.COMPANY_ID) ?: return
@@ -153,24 +168,44 @@ class RadarActivity : Activity() {
     }
 
     private fun start() {
-        if (!hasPerms()) { requestPermissions(Relay.requiredPermissions(), 1); return }
-        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        if (adapter == null || !adapter.isEnabled) { targetTv.text = "porneste Bluetooth-ul"; return }
-        relay.startSignal(gid, mid)
-        scanner = adapter.bluetoothLeScanner
+        if (running) return
+        if (!hasPerms()) {
+            requestPermissions(Relay.requiredPermissions(), 1); status("da permisiunile si apasa START"); return
+        }
+        val adapter = btAdapter
+        if (adapter == null || !adapter.isEnabled) { status("porneste Bluetooth-ul si apasa START"); return }
+        val sc = adapter.bluetoothLeScanner ?: run { status("scanerul BLE nu e disponibil"); return }
+
+        // Android ignora in tacere a 6-a pornire de scanare in 30 s (numaram doar pornirile din radar)
+        val now = System.currentTimeMillis()
+        while (scanStarts.isNotEmpty() && now - scanStarts.first() > SCAN_WINDOW_MS) scanStarts.removeFirst()
+        if (scanStarts.size >= MAX_SCAN_STARTS) {
+            val waitSec = (SCAN_WINDOW_MS - (now - scanStarts.first())) / 1000 + 1
+            status("Android permite max $MAX_SCAN_STARTS porniri de scanare in 30 s: mai asteapta $waitSec s")
+            return
+        }
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .setReportDelay(0).build()
-        scanner?.startScan(listOf(relay.scanFilter()), settings, scanCb)
+        try {
+            sc.startScan(listOf(relay.scanFilter()), settings, scanCb)
+        } catch (e: Exception) {
+            status("scanarea nu a pornit: ${e.message}"); return
+        }
+        scanStarts.addLast(now)
+        scanner = sc
+        status(if (relay.startSignal(gid, mid)) "" else "radarul cauta, dar semnalul meu nu a pornit (ceilalti nu ma vad)")
         running = true
         startBtn.text = "STOP"
+        ui.removeCallbacks(beep)
         ui.post(beep)
     }
 
     private fun stop() {
         if (!running) return
         try { scanner?.stopScan(scanCb) } catch (_: Exception) {}
+        scanner = null
         relay.stopSignal()
         running = false
         ui.removeCallbacks(beep)
@@ -203,6 +238,10 @@ class RadarActivity : Activity() {
     private val refresh = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
+            // Bluetooth oprit din setari in timpul rularii: scanarea s-a oprit fara niciun callback
+            if (running && btAdapter?.isEnabled != true) {
+                stop(); status("Bluetooth-ul s-a oprit; radarul s-a oprit")
+            }
             if (now - lastListAt >= 2_000) { lastListAt = now; renderList(now) }
             if (targetKey == null) {
                 targetTv.text = if (running) "alege un telefon din lista" else "apasa START"
@@ -245,5 +284,10 @@ class RadarActivity : Activity() {
                 setOnClickListener { select(o) }
             })
         }
+    }
+
+    companion object {
+        const val MAX_SCAN_STARTS = 5
+        const val SCAN_WINDOW_MS = 30_000L
     }
 }
