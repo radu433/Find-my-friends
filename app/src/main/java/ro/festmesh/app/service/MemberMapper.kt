@@ -48,23 +48,62 @@ object MemberMapper {
     /**
      * La fel ca FakeFriendsRepository / describe() din aplicatia de test:
      * distanta doar cu locatia mea; incertitudine = precizia mea + a lui, null daca lipseste una.
-     * [elapsedSec] = secunde de la primirea raspunsului (vechimea creste intre cicluri).
+     * [ageSec] = vechimea totala a locatiei lui (cea din raspuns + timpul de la primire, vezi [FriendBook]).
+     * Precizia lui creste cu vechimea, cu aceeasi regula ca pozitia mea (StalePosition): cercul se mareste.
      */
-    fun toMember(fix: FriendFix, me: MyPosition?, elapsedSec: Int, focusedMid: Int?, distance: DistanceFn): Member {
+    fun toMember(fix: FriendFix, me: MyPosition?, ageSec: Int, focusedMid: Int?, distance: DistanceFn): Member {
         val loc = fix.location
-        val his = loc.accuracyM
+        val age = ageSec.coerceAtLeast(0)
+        val his = StalePosition.blobAccuracy(loc.accuracyM, age * 1000L)
         val mine = me?.accuracyM
         return Member(
             mid = fix.mid,
             lat = loc.lat,
             lon = loc.lon,
             accuracyM = his,
-            ageSec = fix.ageSecAtReceipt + elapsedSec.coerceAtLeast(0),
+            ageSec = age,
             source = if (fix.relay) Source.RELAY else Source.DIRECT,
             distanceM = me?.let { distance(it.lat, it.lon, loc.lat, loc.lon) },
             uncertaintyM = if (mine != null && his != null) mine + his else null,
             inFocus = fix.mid == focusedMid,
         )
+    }
+}
+
+/**
+ * Ultima pozitie cunoscuta a fiecarui prieten, tinuta pana la 3 min (cat tine si casa grupului datele).
+ * Un raspuns 0x81 fara un prieten (casa grupului mutata, placi repornite) nu-l mai sterge de pe ecran:
+ * ramane cu vechimea crescand, iar dupa 3 min fara update dispare.
+ */
+class FriendBook(val keepSec: Int = 180) {
+    private class Held(val fix: FriendFix, val receivedAtMs: Long)
+
+    private val held = LinkedHashMap<Int, Held>()
+
+    /** Prietenii din raspuns se actualizeaza; cei care lipsesc raman cu datele vechi. */
+    fun onResponse(fixes: List<FriendFix>, nowMs: Long) {
+        for (f in fixes) held[f.mid] = Held(f, nowMs)
+        prune(nowMs)
+    }
+
+    /** Vechimea totala a locatiei lui [mid]: cea din raspuns + timpul de la primire. null = nu-l stiu. */
+    fun ageSec(mid: Int, nowMs: Long): Int? = held[mid]?.let { ageOf(it, nowMs) }
+
+    /** (locatie, vechime totala in secunde) pentru fiecare prieten pastrat. */
+    fun current(nowMs: Long): List<Pair<FriendFix, Int>> {
+        prune(nowMs)
+        return held.values.map { it.fix to ageOf(it, nowMs) }
+    }
+
+    val size: Int get() = held.size
+    fun isEmpty(): Boolean = held.isEmpty()
+    fun clear() = held.clear()
+
+    private fun ageOf(h: Held, nowMs: Long): Int =
+        h.fix.ageSecAtReceipt + ((nowMs - h.receivedAtMs) / 1000).toInt().coerceAtLeast(0)
+
+    private fun prune(nowMs: Long) {
+        held.values.removeAll { ageOf(it, nowMs) > keepSec }
     }
 }
 

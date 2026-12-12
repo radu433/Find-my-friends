@@ -34,7 +34,7 @@ import ro.festmesh.app.protocol.Requests
 import ro.festmesh.app.service.CycleRules
 import ro.festmesh.app.service.DistanceFn
 import ro.festmesh.app.service.FocusState
-import ro.festmesh.app.service.FriendFix
+import ro.festmesh.app.service.FriendBook
 import ro.festmesh.app.service.GatewaySelector
 import ro.festmesh.app.service.GatewayState
 import ro.festmesh.app.service.MemberMapper
@@ -116,8 +116,8 @@ class RealFriendsRepository(
     // grupul si datele
     private var group: GroupKey? = null
     private var cipher: BlobCipher? = null
-    private var fixes: List<FriendFix> = emptyList()
-    private var fixesAt = 0L
+    /** Ultima pozitie a fiecarui prieten, pastrata 3 min chiar daca lipseste dintr-un raspuns. */
+    private val book = FriendBook()
     private var lastOkAt: Long? = null
     private var lastError: String? = null
     private var myLoc: Location? = null
@@ -138,7 +138,7 @@ class RealFriendsRepository(
     private val tick = object : Runnable {
         override fun run() {
             publishPosition()                          // cercul meu creste cat timp GPS-ul nu da pozitii noi
-            if (fixes.isNotEmpty()) publishMembers()   // vechimea afisata creste in fiecare secunda
+            if (!book.isEmpty()) publishMembers()      // vechimea si cercul prietenilor cresc in fiecare secunda
             publishStatus()
             ui.postDelayed(this, 1_000)
         }
@@ -234,7 +234,7 @@ class RealFriendsRepository(
         if (group?.gid?.contentEquals(key.gid) != true) {
             group = key
             cipher = BlobCipher(key)
-            fixes = emptyList()
+            book.clear()   // alt grup: prietenii vechi nu mai sunt ai lui
             publishMembers()
             log("grup: ${key.name ?: "fara nume"}, gid ${hex(key.gid)}")
         }
@@ -356,13 +356,14 @@ class RealFriendsRepository(
             val d = MemberMapper.decode(r.entries) { blob, m -> c.open(blob, key.gid, m) }
             if (d.dropped > 0) log("ignorate: ${d.notDecrypted} nedecriptate, ${d.withoutLocation} fara locatie, " +
                 "${d.badFormat} cu format gresit (din ${r.entries.size})")
-            fixes = d.fixes
-            fixesAt = t
+            book.onResponse(d.fixes, t)
         }
         lastOkAt = t
         lastError = null
         stOk++
-        log("OK ${g.label()}: ${fixes.size} prieteni, focusSec=${r.focusSec}, ${t - cycleStart} ms total " +
+        log("OK ${g.label()}: ${r.entries.size} prieteni in raspuns" +
+            (if (book.size > r.entries.size) ", ${book.size} pe ecran (pastrati din urma)" else "") +
+            ", focusSec=${r.focusSec}, ${t - cycleStart} ms total " +
             "(${r.exchangeMs} ms conectare+schimb); cicluri $stOk/$stCycles")
         publishMembers()
         finishCycle()
@@ -447,10 +448,9 @@ class RealFriendsRepository(
 
     private fun publishMembers() {
         val t = now
-        val elapsed = ((t - fixesAt) / 1000).toInt()
         val focused = focusState.focusedMid(t)
         val me = _myPosition.value
-        _members.value = fixes.map { MemberMapper.toMember(it, me, elapsed, focused, distanceFn) }
+        _members.value = book.current(t).map { (fix, ageSec) -> MemberMapper.toMember(fix, me, ageSec, focused, distanceFn) }
     }
 
     private fun publishStatus() {

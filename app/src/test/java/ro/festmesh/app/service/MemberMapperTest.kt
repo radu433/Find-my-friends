@@ -7,6 +7,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import ro.festmesh.app.crypto.BlobCipher
 import ro.festmesh.app.crypto.GroupKey
@@ -74,7 +75,7 @@ class MemberMapperTest {
     @Test
     fun member_distantaSiIncertitudine_caInFake() {
         val me = MyPosition(44.4268, 26.1025, 8)
-        val m = MemberMapper.toMember(fix(5), me, elapsedSec = 0, focusedMid = null, distance = haversine)
+        val m = MemberMapper.toMember(fix(5), me, ageSec = 6, focusedMid = null, distance = haversine)
         assertEquals(111.2f, m.distanceM!!, 0.5f)          // 0,001° latitudine
         assertEquals(13, m.uncertaintyM)
         assertEquals(5, m.accuracyM)
@@ -96,11 +97,55 @@ class MemberMapperTest {
 
     @Test
     fun member_releu_focus_vechime() {
-        val m = MemberMapper.toMember(fix(10, relay = true, age = 6), null, elapsedSec = 9, focusedMid = 0x11111111, distance = haversine)
+        val m = MemberMapper.toMember(fix(10, relay = true, age = 6), null, ageSec = 15, focusedMid = 0x11111111, distance = haversine)
         assertEquals(Source.RELAY, m.source)
         assertEquals(true, m.inFocus)
-        assertEquals(15, m.ageSec)                          // 6 s la primire + 9 s de atunci
-        assertEquals(6, MemberMapper.toMember(fix(10), null, -3, null, haversine).ageSec)
+        assertEquals(15, m.ageSec)
+        assertEquals(0, MemberMapper.toMember(fix(10), null, -3, null, haversine).ageSec)
+    }
+
+    @Test
+    fun member_cerculCresteCuVechimea() {
+        val me = MyPosition(44.4268, 26.1025, 8)
+        assertEquals(5, MemberMapper.toMember(fix(5), me, 30, null, haversine).accuracyM)          // proaspat
+        val vechi = MemberMapper.toMember(fix(5), me, 60, null, haversine)
+        assertEquals(5 + 84, vechi.accuracyM)                                                      // +1,4 m/s × 60 s
+        assertEquals(8 + 5 + 84, vechi.uncertaintyM)
+        assertNull(MemberMapper.toMember(fix(null), me, 60, null, haversine).accuracyM)            // necunoscuta ramane necunoscuta
+    }
+
+    // ---- prietenii pastrati 3 min ----
+
+    private fun fixOf(mid: Int, age: Int) = FriendFix(mid, LocationBlob(mid, 44.0, 26.0, 1L, 5), age, false)
+
+    @Test
+    fun friendBook_prietenulLipsaDinRaspuns_ramane() {
+        val b = FriendBook()
+        b.onResponse(listOf(fixOf(1, 5), fixOf(2, 10)), 0)
+        // casa mutata: raspuns gol -> amandoi raman, cu vechimea crescand
+        b.onResponse(emptyList(), 20_000)
+        assertEquals(listOf(1 to 25, 2 to 30), b.current(20_000).map { it.first.mid to it.second })
+        // doar 1 vine din nou: 1 actualizat, 2 ramane cu datele vechi
+        b.onResponse(listOf(fixOf(1, 2)), 40_000)
+        assertEquals(2, b.ageSec(1, 40_000))
+        assertEquals(50, b.ageSec(2, 40_000))
+    }
+
+    @Test
+    fun friendBook_dupa3MinFaraUpdate_dispare() {
+        val b = FriendBook()
+        b.onResponse(listOf(fixOf(1, 170)), 0)       // deja 170 s la primire
+        assertEquals(1, b.current(10_000).size)       // 180 s: inca pe ecran
+        assertEquals(0, b.current(11_000).size)       // 181 s: dispare
+        assertNull(b.ageSec(1, 11_000))
+    }
+
+    @Test
+    fun friendBook_grupNou_seGoleste() {
+        val b = FriendBook()
+        b.onResponse(listOf(fixOf(1, 5)), 0)
+        b.clear()
+        assertTrue(b.isEmpty())
     }
 
     // ---- pozitie veche ----
