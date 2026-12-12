@@ -13,7 +13,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import ro.festmesh.app.protocol.GATEWAY_POSITION_UUID
 import ro.festmesh.app.protocol.GatewayAdvert
+import ro.festmesh.app.protocol.GatewayPosition
 import ro.festmesh.app.protocol.MANUF_ID
 import ro.festmesh.app.service.ScanStartLimiter
 
@@ -25,13 +27,17 @@ import ro.festmesh.app.service.ScanStartLimiter
 @SuppressLint("MissingPermission")
 class GatewayScanner(
     context: Context,
-    private val onAdvert: (device: BluetoothDevice, advert: GatewayAdvert, rssi: Int, name: String?) -> Unit,
+    private val onAdvert: (device: BluetoothDevice, advert: GatewayAdvert, rssi: Int, name: String?, position: GatewayPosition?) -> Unit,
     private val log: (String) -> Unit,
 ) {
     private val adapter: BluetoothAdapter? =
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private val ui = Handler(Looper.getMainLooper())
     private var scanner: BluetoothLeScanner? = null
+
+    private companion object {
+        val POSITION_UUID: ParcelUuid = ParcelUuid.fromString(GATEWAY_POSITION_UUID)
+    }
 
     val limiter = ScanStartLimiter()
     var isScanning = false
@@ -58,7 +64,9 @@ class GatewayScanner(
         // Android intoarce datele fara ID-ul de companie; GatewayAdvert.parse il vrea in fata
         val md = r.scanRecord?.getManufacturerSpecificData(MANUF_ID) ?: return
         val advert = GatewayAdvert.parse(byteArrayOf(0xFF.toByte(), 0xFF.toByte()) + md) ?: return
-        onAdvert(r.device, advert, r.rssi, r.scanRecord?.deviceName)
+        // pozitia vine in scan response (scanare activa); un pachet fara ea nu sterge pozitia deja stiuta
+        val position = GatewayPosition.parse(r.scanRecord?.getServiceData(POSITION_UUID))
+        onAdvert(r.device, advert, r.rssi, r.scanRecord?.deviceName, position)
     }
 
     /**

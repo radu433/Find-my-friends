@@ -35,6 +35,7 @@ import ro.festmesh.app.data.LinkStatus
 import ro.festmesh.app.data.Member
 import ro.festmesh.app.data.MyPosition
 import ro.festmesh.app.protocol.GatewayAdvert
+import ro.festmesh.app.protocol.GatewayPosition
 import ro.festmesh.app.protocol.LocationBlob
 import ro.festmesh.app.protocol.Requests
 import ro.festmesh.app.service.CycleRules
@@ -43,6 +44,8 @@ import ro.festmesh.app.service.FocusState
 import ro.festmesh.app.service.FriendBook
 import ro.festmesh.app.service.GatewaySelector
 import ro.festmesh.app.service.GatewayState
+import ro.festmesh.app.service.IndoorFix
+import ro.festmesh.app.service.IndoorLocator
 import ro.festmesh.app.service.MemberMapper
 import ro.festmesh.app.service.StalePosition
 import ro.festmesh.app.service.accuracyMeters
@@ -86,7 +89,15 @@ class MeshEngine(
             )
 
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+
+        /** GPS-ul e folosit doar daca e proaspat si mai precis de atat (CLAUDE.md, „Localizare in interior”). */
+        private const val GPS_GOOD_M = 10
+        /** Pozitia din gateway-uri mai veche de atat (niciun gateway auzit de mult) nu se mai foloseste. */
+        private const val INDOOR_MAX_AGE_MS = 120_000L
     }
+
+    /** Pozitia de trimis si de afisat; [source] doar pentru log. */
+    private class Fix(val lat: Double, val lon: Double, val timeSec: Long, val pos: MyPosition, val source: String)
 
     private val app = context.applicationContext
     private val ui = Handler(Looper.getMainLooper())
@@ -130,6 +141,8 @@ class MeshEngine(
     private var lastError: String? = null
     private var myLoc: Location? = null
     private var locationOn = false
+    /** Pozitia estimata din gateway-uri la ultima scanare (null = niciun gateway cu pozitie auzit). */
+    private var indoorFix: IndoorFix? = null
 
     // statistici pentru log
     private var stCycles = 0
@@ -307,6 +320,7 @@ class MeshEngine(
         // Android ignora a 6-a pornire de scanare in 30 s: in focus si aproape de limita scanarea ramane pornita
         if (scanner.limiter.shouldStopAfterScan(t, focusState.isActive(t))) scanner.stop()
         val sel = selector.evaluate(t)
+        updateIndoorFix(t)
         if (sel == null) {
             log("niciun gateway la scanare, reincerc in ${CycleRules.RETRY_SOON_MS / 1000} s")
             setError("niciun gateway in raza")
@@ -338,15 +352,13 @@ class MeshEngine(
             return true
         }
         requestIsFocus = false
-        val l = myLoc
+        val fix = chooseFix()
         // Fara locatie trimitem blob gol (0x01 accepta 0–48 B): primim prietenii fara sa publicam o pozitie falsa.
-        val blob = if (l == null) ByteArray(0) else {
+        val blob = if (fix == null) ByteArray(0) else {
             // timestamp = ora pozitiei, nu ora trimiterii; precizia = cea din myPosition (aceeasi functie, acelasi moment)
-            val pos = positionNow(l)
-            _myPosition.value = pos
-            val ageMs = locationAgeMs(l)
-            if (ageMs > StalePosition.FRESH_MS) log("pozitie veche de ${ageMs / 1000} s: precizie ${pos.accuracyM ?: "necunoscuta"}")
-            c.seal(LocationBlob(mid, l.latitude, l.longitude, l.time / 1000, pos.accuracyM).encode(), key.gid, mid)
+            _myPosition.value = fix.pos
+            log("pozitie din ${fix.source}: precizie ${fix.pos.accuracyM?.let { "±$it m" } ?: "necunoscuta"}")
+            c.seal(LocationBlob(mid, fix.lat, fix.lon, fix.timeSec, fix.pos.accuracyM).encode(), key.gid, mid)
         }
         request = Requests.encodeLoc(key.gid, mid, blob)
         return true
@@ -454,9 +466,43 @@ class MeshEngine(
         publishStatus()
     }
 
-    private fun onAdvert(device: BluetoothDevice, advert: GatewayAdvert, rssi: Int, name: String?) {
+    private fun onAdvert(device: BluetoothDevice, advert: GatewayAdvert, rssi: Int, name: String?, position: GatewayPosition?) {
         devices[device.address] = device
-        selector.onAdvert(device.address, advert.id, advert.txPowerDbm, advert.load, rssi, now, name)
+        selector.onAdvert(device.address, advert.id, advert.txPowerDbm, advert.load, rssi, now, name, position)
+    }
+
+    // -----------------------------------------------------------------------
+    // Pozitia in interior: din gateway-urile cu pozitie cunoscuta (etapa 1: cel mai apropiat gateway)
+
+    /** Dupa evaluate(): ferestrele RSSI sunt proaspete. */
+    private fun updateIndoorFix(nowMs: Long) {
+        val heard = IndoorLocator.heardFrom(selector.gateways)
+        val f = IndoorLocator.locate(heard, nowMs) ?: return   // pastram ultima pozitie; expira dupa INDOOR_MAX_AGE_MS
+        if (f.gateway != indoorFix?.gateway) log("cel mai apropiat gateway: ${f.gateway}, ~%.1f m (din ${f.heardGateways} cu pozitie)".format(f.distanceM))
+        indoorFix = f
+        publishPosition()
+        publishMembers()
+    }
+
+    /**
+     * Ce trimit si ce afisez: GPS-ul daca e proaspat si mai precis de 10 m; altfel pozitia din gateway-uri
+     * (daca am una din ultimele 2 min); altfel GPS-ul, oricat de vechi (ca inainte). null = nicio pozitie.
+     */
+    private fun chooseFix(): Fix? {
+        val l = myLoc
+        val gps = l?.let { Fix(it.latitude, it.longitude, it.time / 1000, positionNow(it), "GPS") }
+        if (l != null && gps != null && locationAgeMs(l) <= StalePosition.FRESH_MS &&
+            (gps.pos.accuracyM ?: Int.MAX_VALUE) < GPS_GOOD_M) return gps
+        val f = indoorFix
+        if (f != null) {
+            val ageMs = now - f.atMs
+            if (ageMs in 0..INDOOR_MAX_AGE_MS) {
+                // aceeasi crestere a cercului cu vechimea ca la GPS (1,4 m/s dupa 30 s)
+                return Fix(f.lat, f.lon, f.atMs / 1000, StalePosition.myPosition(f.lat, f.lon, f.accuracyM, ageMs),
+                    "gateway ${f.gateway}")
+            }
+        }
+        return gps
     }
 
     // -----------------------------------------------------------------------
@@ -508,8 +554,7 @@ class MeshEngine(
 
     /** StateFlow emite doar la schimbare: cat timp pozitia e proaspata, nu se recompune nimic. */
     private fun publishPosition() {
-        val l = myLoc ?: return
-        _myPosition.value = positionNow(l)
+        _myPosition.value = chooseFix()?.pos ?: return
     }
 
     // -----------------------------------------------------------------------

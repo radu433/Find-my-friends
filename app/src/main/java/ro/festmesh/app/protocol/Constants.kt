@@ -51,3 +51,6 @@ const val ENTRY_HEADER_LEN = 7
 
 /** ID-ul de companie din manufacturer data (0xFFFF = rezervat pentru teste). */
 const val MANUF_ID = 0xFFFF
+
+/** Service data din scan response cu pozitia gateway-ului (UUID16 0xFFF0, valoare de test): [GatewayPosition]. */
+const val GATEWAY_POSITION_UUID = "0000fff0-0000-1000-8000-00805f9b34fb"
