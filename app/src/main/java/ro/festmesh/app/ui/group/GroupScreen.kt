@@ -47,7 +47,7 @@ import ro.festmesh.app.ui.FestMeshDesign
 private const val MaxGroupNameLength = 60
 
 @Composable
-internal fun GroupScreen(onOpenFriends: () -> Unit) {
+internal fun GroupScreen(onOpenFriends: () -> Unit, onOpenPermissions: () -> Unit) {
     var invitation by rememberSaveable { mutableStateOf<String?>(null) }
     var groupNameInput by rememberSaveable { mutableStateOf("") }
     var showInvitation by rememberSaveable { mutableStateOf(false) }
@@ -145,6 +145,9 @@ internal fun GroupScreen(onOpenFriends: () -> Unit) {
                     )
                 }
                 TextButton(onClick = onOpenFriends) { Text(stringResource(R.string.group_skip)) }
+                TextButton(onClick = onOpenPermissions) {
+                    Text(stringResource(R.string.startup_permissions_title))
+                }
             } else {
                 if (groupName != null) {
                     Text(
