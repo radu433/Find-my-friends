@@ -5,7 +5,10 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -61,6 +64,9 @@ class RealFriendsRepository(
 
     companion object {
         const val TAG = "FestMesh"
+
+        /** Dupa STATE_ON stiva Bluetooth mai are nevoie de o clipa pana cand scanerul BLE e disponibil. */
+        private const val BLUETOOTH_ON_DELAY_MS = 1_000L
 
         /**
          * Permisiunile de cerut la rulare (ecranul de permisiuni A2). Pe Android 12+ FINE se cere impreuna cu COARSE;
@@ -158,6 +164,7 @@ class RealFriendsRepository(
         if (running) return
         running = true
         log("start: mid=%08X".format(mid))
+        registerBluetoothReceiver()
         startLocation()
         publishStatus()
         startCycle()
@@ -174,8 +181,58 @@ class RealFriendsRepository(
         scanner.stop()
         scanning = false
         stopLocation()
+        unregisterBluetoothReceiver()
         log("stop")
         publishStatus()
+    }
+
+    // -----------------------------------------------------------------------
+    // Bluetooth oprit / pornit din setari: fara asta, o scanare pornita inainte ramane „moarta”
+    // (Android nu da niciun callback) si aplicatia isi revenea abia dupa ~35 s (testul pe placi, 12.12).
+
+    private var bluetoothReceiverOn = false
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> onBluetoothOff()
+                BluetoothAdapter.STATE_ON -> onBluetoothOn()
+            }
+        }
+    }
+
+    private fun registerBluetoothReceiver() {
+        if (bluetoothReceiverOn) return
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        // broadcast de sistem: ajunge si la un receiver ne-exportat
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(bluetoothReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else app.registerReceiver(bluetoothReceiver, filter)
+        bluetoothReceiverOn = true
+    }
+
+    private fun unregisterBluetoothReceiver() {
+        if (!bluetoothReceiverOn) return
+        try { app.unregisterReceiver(bluetoothReceiver) } catch (_: Exception) {}
+        bluetoothReceiverOn = false
+    }
+
+    private fun onBluetoothOff() {
+        if (!running) return
+        ui.removeCallbacks(afterScanRunnable)
+        ui.removeCallbacks(nextTryRunnable)
+        exchange?.cancel()
+        exchange = null
+        scanning = false
+        scanner.stop()   // scanarea veche e oricum moarta; urmatoarea porneste curat
+        setError("Bluetooth-ul e oprit")
+        schedule(CycleRules.RETRY_SOON_MS)
+    }
+
+    private fun onBluetoothOn() {
+        if (!running) return
+        log("Bluetooth pornit: ciclu nou in ${BLUETOOTH_ON_DELAY_MS / 1000} s")
+        scanner.stop()
+        if (exchange == null && !scanning) schedule(BLUETOOTH_ON_DELAY_MS)
     }
 
     override fun focus(mid: Int) {
