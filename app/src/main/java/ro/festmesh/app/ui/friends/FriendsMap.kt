@@ -24,9 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +54,7 @@ private const val MetersPerDegree = 111_195.0
 private const val MinimumSpanMeters = 80f
 private val MapInset = 48.dp
 private val MarkerLabelWidth = 96.dp
+private val HeadingConeRadius = 56.dp
 
 @Composable
 internal fun FriendsMap(
@@ -74,13 +77,14 @@ internal fun FriendsMap(
         )
     }
     val ownPosition = me?.let { MapPosition(Offset.Zero, it.accuracyM) }
+    val heading = if (me != null) rememberCompassHeading(me.lat, me.lon) else null
     val selected = markers.firstOrNull { it.member.mid == selectedId } ?: markers.firstOrNull()
     val unavailable = members.filterNot { validCoordinates(it.lat, it.lon) }
         .joinToString { memberName(it.mid, memberNames) }
 
     Column(verticalArrangement = Arrangement.spacedBy(FestMeshDesign.space12)) {
         if (markers.isNotEmpty() || ownPosition != null) {
-            MapPanel(markers, ownPosition, selected?.member?.mid, onSelect)
+            MapPanel(markers, ownPosition, heading, selected?.member?.mid, onSelect)
         }
         if (selected != null) {
             FriendRow(
@@ -110,6 +114,7 @@ internal fun FriendsMap(
 private fun MapPanel(
     markers: List<MapMarker>,
     ownPosition: MapPosition?,
+    heading: CompassHeading?,
     selectedId: Int?,
     onSelect: (Int) -> Unit,
 ) {
@@ -127,7 +132,7 @@ private fun MapPanel(
             val viewport = remember(positions, maxWidth, maxHeight) {
                 fittedViewport(positions, maxWidth.value, maxHeight.value)
             }
-            MapGrid(markers, ownPosition, viewport, Modifier.matchParentSize())
+            MapGrid(markers, ownPosition, heading, viewport, Modifier.matchParentSize())
             Text(
                 text = stringResource(R.string.schematic_map),
                 modifier = Modifier.align(Alignment.TopStart).padding(FestMeshDesign.space12),
@@ -180,6 +185,7 @@ private fun MapPanel(
 private fun MapGrid(
     markers: List<MapMarker>,
     ownPosition: MapPosition?,
+    heading: CompassHeading?,
     viewport: MapViewport,
     modifier: Modifier,
 ) {
@@ -225,9 +231,32 @@ private fun MapGrid(
         ownPosition?.let { position ->
             drawAccuracy(position, colors.onSurface)
             val point = viewport.place(position.meters)
-            drawCircle(colors.onSurface, 4.dp.toPx(), Offset(point.x.dp.toPx(), point.y.dp.toPx()))
+            val centerPx = Offset(point.x.dp.toPx(), point.y.dp.toPx())
+            heading?.let { drawHeadingCone(centerPx, it, colors.primary) }
+            drawCircle(colors.onSurface, 4.dp.toPx(), centerPx)
         }
     }
+}
+
+/**
+ * Conul de orientare, ca pe Google Maps: harta e cu nordul în sus, iar în drawArc 0° = est și unghiurile
+ * cresc în sensul acelor de ceas, deci nordul e la −90°. Mai larg când busola e necalibrată.
+ */
+private fun DrawScope.drawHeadingCone(centerPx: Offset, heading: CompassHeading, color: Color) {
+    val radius = HeadingConeRadius.toPx()
+    val halfAngle = if (heading.wide) 45f else 25f
+    drawArc(
+        brush = Brush.radialGradient(
+            colors = listOf(color.copy(alpha = 0.55f), color.copy(alpha = 0f)),
+            center = centerPx,
+            radius = radius,
+        ),
+        startAngle = heading.degrees - 90f - halfAngle,
+        sweepAngle = 2 * halfAngle,
+        useCenter = true,
+        topLeft = Offset(centerPx.x - radius, centerPx.y - radius),
+        size = Size(radius * 2, radius * 2),
+    )
 }
 
 @Composable
