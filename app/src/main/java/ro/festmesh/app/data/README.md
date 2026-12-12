@@ -75,6 +75,29 @@ FriendsScreen(members, status, me, onFocus = viewModel::focus)
 `focus(mid)` pune `inFocus = true` și `focusActive = true` pentru 2 minute, iar prietenul acela se actualizează la 4 s.
 `stop()` îngheață pozițiile, iar vechimile cresc în continuare.
 
+## Datele reale (R4) și comutatorul „date demo”
+
+`FriendsViewModel.Factory` folosește acum **`RealFriendsRepository`** (BLE + gateway-uri, pornește singur).
+Date false (`FakeFriendsRepository`), fără plăci:
+
+- `DataSource.setDemo(context, true)` (pentru un comutator în setări) – se aplică la următoarea pornire a aplicației;
+- sau local, `DataSource.DEMO_BY_DEFAULT = true`;
+- automat pe dispozitive fără BLE (emulator);
+- `FriendsViewModel.DemoFactory` – mereu date false (preview-uri).
+
+Cu datele reale, `mid`-urile sunt aleatorii (nu mai sunt cele 4 din tabelul de mai sus); numele vin din grup.
+`status.lastError` spune ce lipsește („lipsesc permisiunile: …”, „Bluetooth-ul e oprit”, „niciun gateway în rază”).
+Grupul: `GroupStore` (`Stores.kt`); până la ecranul de grup real (A3) se folosește grupul de test.
+
+**Etapa B – serviciul din prim-plan:** `start()` (apelat singur când se deschide ecranul de prieteni) pornește
+`runtime/FestMeshService`: ciclul merge și cu ecranul stins sau aplicația închisă, cu o notificare permanentă
+(„FestMesh – conectat la FestGW-…”, numărul de prieteni) și un buton **STOP**. `stop()` sau STOP din notificare
+opresc tot (scanare, conexiune, locație, notificare); `status.running` devine `false`.
+- Serviciul pornește doar dacă permisiunile de Bluetooth și locație sunt acordate; altfel ciclul merge cât e
+  deschisă aplicația și se reîncearcă la 5 s (după ce ecranul A2 le cere).
+- `POST_NOTIFICATIONS` (Android 13+) e opțională: fără ea serviciul merge, dar notificarea nu se vede.
+- Pe Huawei: „Lansare aplicații” → manual pentru FestMesh și scutirea de la optimizarea bateriei (ecranul A2).
+
 ## Cum aduci contractul în branch-ul tău
 
 ```
