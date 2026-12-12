@@ -6,6 +6,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
+import android.util.Log
 import android.view.Surface
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
@@ -55,11 +57,11 @@ internal fun rememberCompassHeading(lat: Double?, lon: Double?): CompassHeading?
 
         val rotation = FloatArray(9)
         val remapped = FloatArray(9)
-        val orientation = FloatArray(3)
         var sinAvg = 0f
         var cosAvg = 0f
         var started = false
         var unreliable = false
+        var lastLogMs = 0L
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
@@ -71,8 +73,14 @@ internal fun rememberCompassHeading(lat: Double?, lon: Double?): CompassHeading?
                     else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
                 }
                 SensorManager.remapCoordinateSystem(rotation, axisX, axisY, remapped)
-                SensorManager.getOrientation(remapped, orientation)
-                val azimuth = orientation[0] // radiani, nord magnetic, sensul acelor de ceas
+                // remapped duce axele telefonului în (est, nord, sus). Direcția „înainte” = marginea de sus a
+                // ecranului (axa Y) când telefonul stă culcat + spatele telefonului (−Z) când e ridicat;
+                // suma lor rămâne orizontală la orice înclinare. getOrientation folosea doar Y, iar cu telefonul
+                // ridicat Y arată spre cer și azimutul ieșea aleator.
+                val east = remapped[1] - remapped[2]
+                val north = remapped[4] - remapped[5]
+                if (east * east + north * north < 1e-4f) return
+                val azimuth = atan2(east, north) // radiani, nord magnetic, sensul acelor de ceas
 
                 // Medie exponențială pe sin/cos, ca trecerea 359° → 0° să nu facă salt.
                 if (!started) {
@@ -82,6 +90,11 @@ internal fun rememberCompassHeading(lat: Double?, lon: Double?): CompassHeading?
                     cosAvg += SMOOTHING * (cos(azimuth) - cosAvg)
                 }
                 val degrees = normalize(Math.toDegrees(atan2(sinAvg, cosAvg).toDouble()).toFloat() + declination)
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastLogMs >= 1000) {
+                    lastLogMs = now
+                    Log.d("FestMesh", "busola: %.0f° (declinatie %.1f°)%s".format(degrees, declination, if (unreliable) ", necalibrata" else ""))
+                }
                 val old = heading
                 if (old == null || old.wide != unreliable || angleDiff(old.degrees, degrees) >= MIN_CHANGE_DEG) {
                     heading = CompassHeading(degrees, unreliable)
